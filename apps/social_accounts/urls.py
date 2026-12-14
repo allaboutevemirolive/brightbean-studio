@@ -50,6 +50,11 @@ urlpatterns = [
         name="reconnect",
     ),
     path(
+        "<uuid:workspace_id>/<uuid:account_id>/merge/",
+        views.merge_account,
+        name="merge",
+    ),
+    path(
         "<uuid:workspace_id>/<uuid:account_id>/check/",
         views.check_account,
         name="check",

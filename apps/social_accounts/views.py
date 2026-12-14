@@ -26,6 +26,7 @@ from apps.members.decorators import require_permission
 from providers.exceptions import QuotaExceededError
 
 from .error_messages import quota_connect_error
+from .merge import MergeError, mark_duplicates, merge_accounts
 from .models import MastodonAppRegistration, PlatformVisibility, SocialAccount
 from .oauth_aliases import from_url_slug, redirect_uri_from_request, to_url_slug
 from .oauth_pkce import issue_pkce_verifier, pkce_kwargs
@@ -188,7 +189,7 @@ def account_list(request, workspace_id):
         request,
         "social_accounts/list.html",
         {
-            "accounts": accounts,
+            "accounts": mark_duplicates(list(accounts)),
             "workspace_id": workspace_id,
             "configured_platforms": configured_platforms,
             "platform_choices": PlatformCredential.Platform.choices,
@@ -869,6 +870,23 @@ def _render_account_card(request, account, workspace_id):
         "social_accounts/partials/_account_card.html",
         {"account": account, "workspace_id": workspace_id},
     )
+
+
+@login_required
+@require_permission("manage_social_accounts")
+@require_POST
+def merge_account(request, workspace_id, account_id):
+    """Fold the newly connected ``account_id`` into the older copy of itself."""
+    accounts = SocialAccount.objects.for_workspace(workspace_id)
+    fresh = get_object_or_404(accounts, id=account_id)
+    keep = get_object_or_404(accounts, id=request.POST.get("keep_id") or None)
+    try:
+        merge_accounts(keep, fresh)
+    except MergeError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, f"Merged. {keep.display_label} keeps its history and uses the new connection.")
+    return redirect("social_accounts:list", workspace_id=workspace_id)
 
 
 # ------------------------------------------------------------------
