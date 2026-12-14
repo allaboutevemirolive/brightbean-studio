@@ -63,6 +63,7 @@ from .services import (
     usable_media_types,
 )
 from .status import READONLY_STATUSES, derive_post_status
+from .tasks import attach_imported_media
 
 logger = logging.getLogger(__name__)
 
@@ -3669,6 +3670,7 @@ def csv_upload(request, workspace_id):
             "time": ["time", "publish_time", "scheduled_time"],
             "platforms": ["platform", "platforms", "channel", "channels"],
             "caption": ["caption", "text", "content", "message", "body"],
+            "account": ["account", "accounts", "account_name", "handle", "username"],
             "media_url": ["media_url", "media", "image_url", "image", "video_url"],
             "category": ["category", "content_category", "type"],
             "tags": ["tags", "labels", "tag"],
@@ -3709,6 +3711,44 @@ def csv_upload(request, workspace_id):
     )
 
 
+def _csv_cell(row, mapping, field) -> str:
+    """The row's trimmed value for ``field``, or "" when unmapped or short."""
+    index = mapping.get(field)
+    if index is None or index >= len(row):
+        return ""
+    return row[index].strip()
+
+
+def _csv_media_urls(cell: str) -> list[str]:
+    """One or more URLs, separated by spaces, "|" or a comma before the next URL."""
+    return [url for url in re.split(r"[\s|]+|,(?=\s*https?://)", cell) if url]
+
+
+def _csv_targets(connected, platforms_cell: str, accounts_cell: str):
+    """The accounts a row goes to, and any named account that doesn't exist.
+
+    Without an account column a platform means every account on it. A workspace
+    with two accounts on one platform names the one it wants, by handle or name.
+    """
+    platforms = {p.strip().lower() for p in platforms_cell.split(",") if p.strip()}
+    names = [n.strip().lstrip("@") for n in accounts_cell.split(",") if n.strip()]
+    if not names:
+        return [a for a in connected if a.platform in platforms], []
+
+    targets, unknown = [], []
+    for name in names:
+        matches = [
+            a
+            for a in connected
+            if (not platforms or a.platform in platforms)
+            and name.lower() in {a.account_handle.lstrip("@").lower(), a.account_name.lower()}
+        ]
+        if not matches:
+            unknown.append(name)
+        targets.extend(a for a in matches if a not in targets)
+    return targets, unknown
+
+
 @login_required
 @require_permission("create_posts")
 @require_POST
@@ -3722,7 +3762,8 @@ def csv_preview(request, workspace_id):
 
     # Parse column mapping from POST
     mapping = {}
-    for field in ["date", "time", "platforms", "caption", "media_url", "category", "tags", "first_comment"]:
+    fields = ["date", "time", "platforms", "account", "caption", "media_url", "category", "tags", "first_comment"]
+    for field in fields:
         col_idx = request.POST.get(f"map_{field}", "")
         if col_idx != "":
             import contextlib
@@ -3737,11 +3778,12 @@ def csv_preview(request, workspace_id):
     from apps.social_accounts.models import SocialAccount
 
     valid_platforms = {p[0].lower() for p in SocialAccount.Platform.choices}
-    connected_accounts = set(
-        SocialAccount.objects.for_workspace(workspace.id)
-        .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
-        .values_list("platform", flat=True)
+    connected = list(
+        SocialAccount.objects.for_workspace(workspace.id).filter(
+            connection_status=SocialAccount.ConnectionStatus.CONNECTED
+        )
     )
+    connected_accounts = {a.platform for a in connected}
 
     for row_idx, row in enumerate(rows, start=2):  # Row 2 = first data row
         row_errors = []
@@ -3769,6 +3811,14 @@ def csv_preview(request, workspace_id):
                         row_errors.append(f"Unknown platform '{p}'")
                     elif p and p not in connected_accounts:
                         row_errors.append(f"Platform '{p}' is not connected")
+
+        # Validate named accounts
+        _targets, unknown = _csv_targets(connected, _csv_cell(row, mapping, "platforms"), _csv_cell(row, mapping, "account"))
+        row_errors.extend(f"No connected account called '{name}' on the row's platforms" for name in unknown)
+
+        for url in _csv_media_urls(_csv_cell(row, mapping, "media_url")):
+            if not url.lower().startswith(("http://", "https://")):
+                row_errors.append(f"Media '{url}' is not an http or https URL")
 
         # Validate caption
         if "caption" in mapping:
@@ -3814,9 +3864,15 @@ def csv_confirm_import(request, workspace_id):
     rows = csv_data["rows"]
     created_count = 0
     error_count = 0
-    # Dated rows for platforms a CSV row can never satisfy: it carries no
-    # media and no Pinterest board. Those are kept as drafts at their date
-    # rather than scheduled to fail, and the result screen says so.
+    # Posts whose media is still to be downloaded in the background.
+    awaiting_media_count = 0
+    may_upload = membership_permissions(request).get("upload_media", False)
+    connected = list(
+        SocialAccount.objects.filter(workspace=workspace, connection_status=SocialAccount.ConnectionStatus.CONNECTED)
+    )
+    # Dated rows for platforms a CSV row can't satisfy: no media URL, or no
+    # Pinterest board. Those are kept as drafts at their date rather than
+    # scheduled to fail, and the result screen says so.
     drafted_count = 0
     drafted_platforms: set[str] = set()
     # Where the workspace requires approval nothing goes out unreviewed, so
@@ -3832,6 +3888,15 @@ def csv_confirm_import(request, workspace_id):
         try:
             caption = row[mapping["caption"]].strip() if "caption" in mapping and mapping["caption"] < len(row) else ""
             if not caption:
+                error_count += 1
+                continue
+
+            media_urls = _csv_media_urls(_csv_cell(row, mapping, "media_url"))
+            targets, unknown = _csv_targets(
+                connected, _csv_cell(row, mapping, "platforms"), _csv_cell(row, mapping, "account")
+            )
+            # A misspelt account must not widen the row to every account.
+            if unknown or (media_urls and not may_upload):
                 error_count += 1
                 continue
 
@@ -3886,31 +3951,28 @@ def csv_confirm_import(request, workspace_id):
             post.save()
 
             # Platforms
-            if "platforms" in mapping and mapping["platforms"] < len(row):
-                platforms_str = row[mapping["platforms"]].strip()
-                if platforms_str:
-                    for p in platforms_str.split(","):
-                        p = p.strip().lower()
-                        accounts = SocialAccount.objects.filter(
-                            workspace=workspace,
-                            platform=p,
-                            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-                        )
-                        for acc in accounts:
-                            status = initial_pp_status
-                            if status == "scheduled" and publish_blocker(acc, media_types=set()):
-                                status = "draft"
-                            _pp, created = PlatformPost.objects.get_or_create(
-                                post=post,
-                                social_account=acc,
-                                defaults={
-                                    "status": status,
-                                    "scheduled_at": post.scheduled_at,
-                                },
-                            )
-                            if created and status != initial_pp_status:
-                                drafted_count += 1
-                                drafted_platforms.add(acc.get_platform_display())
+            waiting = []
+            # What the media will be isn't known until it downloads.
+            media_types = {"image", "video"} if media_urls else set()
+            for acc in targets:
+                status = initial_pp_status
+                if status == "scheduled" and publish_blocker(acc, media_types=media_types):
+                    status = "draft"
+                    drafted_count += 1
+                    drafted_platforms.add(acc.get_platform_display())
+                wait_for_media = status == "scheduled" and bool(media_urls)
+                pp = PlatformPost.objects.create(
+                    post=post,
+                    social_account=acc,
+                    status="draft" if wait_for_media else status,
+                    scheduled_at=post.scheduled_at,
+                )
+                if wait_for_media:
+                    waiting.append(str(pp.id))
+
+            if media_urls:
+                attach_imported_media(str(post.id), media_urls, waiting, str(request.user.id))
+                awaiting_media_count += 1
 
             created_count += 1
         except Exception:
@@ -3929,6 +3991,7 @@ def csv_confirm_import(request, workspace_id):
             "error_count": error_count,
             "total_rows": len(rows),
             "drafted_count": drafted_count,
+            "awaiting_media_count": awaiting_media_count,
             "drafted_platforms": get_text_list(sorted(drafted_platforms), "and"),
             "review_required": review_required,
         },
