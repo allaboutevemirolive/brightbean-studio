@@ -2977,6 +2977,20 @@ function composerApp() {
         });
     }
 
+    // "YYYY-MM-DD HH:MM" as a clock in `zone` reads it now. Null when this
+    // browser does not know the zone; the server still checks on submit.
+    function workspaceNow(zone) {
+        try {
+            return new Intl.DateTimeFormat('sv-SE', {
+                timeZone: zone, hourCycle: 'h23',
+                year: 'numeric', month: '2-digit', day: '2-digit',
+                hour: '2-digit', minute: '2-digit'
+            }).format(new Date());
+        } catch (e) {
+            return null;
+        }
+    }
+
     // Schedule sub-view: confirm button sets mode to schedule and closes
     if (scheduleConfirm) {
         scheduleConfirm.addEventListener('click', function(e) {
@@ -2988,9 +3002,10 @@ function composerApp() {
                 if (errEl) { errEl.textContent = 'Please select both a date and time.'; errEl.classList.remove('hidden'); }
                 return;
             }
-            // Check if the selected datetime is in the past
-            var selected = new Date(dateVal + 'T' + timeVal);
-            if (selected <= new Date()) {
+            // The inputs are wall-clock time in the workspace's zone, so compare
+            // them with the wall clock there, not on this computer.
+            var nowThere = workspaceNow('{{ workspace.effective_timezone|default:"UTC"|escapejs }}');
+            if (nowThere && (dateVal + ' ' + timeVal.slice(0, 5)) <= nowThere) {
                 if (errEl) { errEl.textContent = 'Scheduled time must be in the future.'; errEl.classList.remove('hidden'); }
                 return;
             }
