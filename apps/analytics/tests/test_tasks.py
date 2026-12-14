@@ -330,6 +330,34 @@ def test_a_deleted_post_does_not_ask_for_a_reconnect(message, expected):
     assert _is_insufficient_scope(APIError(message, platform="threads")) is expected
 
 
+@pytest.mark.parametrize(
+    ("error", "expected"),
+    [
+        # Meta decides by code. The wording mentions permissions either way.
+        ({"type": "THApiException", "code": 100, "error_subcode": 33, "message": "missing permissions"}, False),
+        ({"type": "THApiException", "code": 24, "message": "no permission to see this object"}, False),
+        ({"type": "THApiException", "code": 10, "message": "Application does not have permission"}, True),
+        ({"type": "OAuthException", "code": 200, "message": "Requires the insights grant"}, True),
+        ({"fbtrace_id": "A1", "code": 190, "message": "Session has expired"}, False),
+    ],
+)
+def test_meta_permission_errors_are_read_from_the_code(error, expected):
+    from apps.analytics.tasks import _is_insufficient_scope
+
+    exc = APIError(f"Threads API error 400: {error}", platform="Threads", raw_response={"error": error})
+
+    assert _is_insufficient_scope(exc) is expected
+
+
+def test_a_google_status_code_is_not_read_as_a_meta_code():
+    from apps.analytics.tasks import _is_insufficient_scope
+
+    body = {"error": {"code": 403, "status": "PERMISSION_DENIED", "message": "Insufficient permission"}}
+    exc = APIError("YouTube API error 403: insufficient permission", platform="YouTube", raw_response=body)
+
+    assert _is_insufficient_scope(exc) is True
+
+
 # ---------------------------------------------------------------------------
 # The incident: a failed fetch used to make a post permanently "due".
 # ---------------------------------------------------------------------------

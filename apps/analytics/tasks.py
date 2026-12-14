@@ -456,17 +456,39 @@ def _record_post_sync_failure(post_ids: list, now=None) -> None:
     )
 
 
-def _is_insufficient_scope(exc: Exception) -> bool:
-    """Best-effort recognition of "you don't have the right scope" errors.
+def _meta_error_code(exc: Exception) -> int | None:
+    """The Graph API error code carried by ``exc``, or None if it isn't Meta's.
 
-    Each provider raises slightly different exceptions; rather than wire
-    them all up here, sniff the message for the common signals.
+    Google also nests ``{"error": {"code": …}}``, but there the number is the
+    HTTP status. Meta's bodies are told apart by ``type`` ("OAuthException",
+    "THApiException", …) or ``fbtrace_id``.
     """
+    raw = getattr(exc, "raw_response", None)
+    error = raw.get("error") if isinstance(raw, dict) else None
+    if not isinstance(error, dict):
+        return None
+    if not (str(error.get("type", "")).endswith("Exception") or "fbtrace_id" in error):
+        return None
+    code = error.get("code")
+    return code if isinstance(code, int) else None
+
+
+def _is_insufficient_scope(exc: Exception) -> bool:
+    """Whether ``exc`` says the grant lacks a permission a reconnect would add.
+
+    Meta states this as an error code, so the code decides: 10, or 200-299. Its
+    wording can't be trusted — a deleted post is answered with "Unsupported get
+    request. Object with ID '…' does not exist, cannot be loaded due to missing
+    permissions" (code 100, subcode 33), and reconnecting cannot bring it back.
+
+    Other providers give no such code, so their message is searched for the
+    common signals.
+    """
+    code = _meta_error_code(exc)
+    if code is not None:
+        return code == 10 or 200 <= code <= 299
+
     msg = str(exc).lower()
-    # Meta answers a post that no longer exists with "Unsupported get request.
-    # Object with ID '…' does not exist, cannot be loaded due to missing
-    # permissions, …". That says nothing about the token, and reconnecting
-    # cannot bring the post back.
     if "unsupported get request" in msg and "does not exist" in msg:
         return False
     return any(
