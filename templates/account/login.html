@@ -128,3 +128,8 @@
     {% endif %}
 </div>
 {% endblock %}
+
+{% block extra_js %}
+{# A first Google sign-in from this page creates the organization too. #}
+{% include "account/partials/_browser_timezone.html" %}
+{% endblock %}

@@ -131,13 +131,5 @@
 {% endblock %}
 
 {% block extra_js %}
-<script nonce="{{ request.csp_nonce }}">
-    // Detect browser timezone so the server can set it as the organization default on signup.
-    try {
-        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
-        if (tz) {
-            document.cookie = "browser_timezone=" + encodeURIComponent(tz) + ";path=/;SameSite=Lax;max-age=300";
-        }
-    } catch (e) {}
-</script>
+{% include "account/partials/_browser_timezone.html" %}
 {% endblock %}

@@ -1,0 +1,9 @@
+<script nonce="{{ request.csp_nonce }}">
+    // Tell the server the browser's timezone, to use as a new organization's default.
+    try {
+        var tz = Intl.DateTimeFormat().resolvedOptions().timeZone;
+        if (tz) {
+            document.cookie = "browser_timezone=" + encodeURIComponent(tz) + ";path=/;SameSite=Lax;max-age=300";
+        }
+    } catch (e) {}
+</script>
