@@ -7,12 +7,12 @@ Shows all scheduled platform posts grouped by date. Loaded via HTMX into #tab-co
 
 <div{% if is_htmx %} class="tab-slide-in"{% endif %}>
     {% if platform_posts %}
-    {% regroup platform_posts by effective_at.date as date_groups %}
+    {% regroup platform_posts by display_date as date_groups %}
     {% for group in date_groups %}
     <div class="{% if not forloop.first %}mt-8{% endif %}">
         <!-- Date header -->
         <h3 class="text-base font-semibold text-stone-800 mb-4">
-            {% timezone display_timezone %}{{ group.grouper|date:"l, j F" }}{% endtimezone %}
+            {{ group.grouper|date:"l, j F" }}
         </h3>
 
         <div class="space-y-4">

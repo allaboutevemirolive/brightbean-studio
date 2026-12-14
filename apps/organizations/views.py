@@ -248,9 +248,9 @@ def cross_workspace_calendar(request):
         try:
             target_date = date.fromisoformat(target_date_str)
         except (ValueError, TypeError):
-            target_date = date.today()
+            target_date = timezone.localdate()
     else:
-        target_date = date.today()
+        target_date = timezone.localdate()
 
     # Social accounts across filtered workspaces (for channel filter)
     social_accounts = (
@@ -295,7 +295,7 @@ def cross_workspace_calendar(request):
     for ws in workspaces:
         workspace_colors[str(ws.id)] = ws.primary_color or "#F97316"
 
-    today = date.today()
+    today = timezone.localdate()
 
     # Build view-specific data
     if view_type == "week":

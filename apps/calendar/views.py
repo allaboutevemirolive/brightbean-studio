@@ -11,6 +11,7 @@ from django.core.exceptions import PermissionDenied
 from django.db.models import QuerySet
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_POST
 
 from apps.common.validators import is_valid_hex_color
@@ -99,7 +100,7 @@ def _parse_date(date_str, default=None):
             return date.fromisoformat(date_str)
         except (ValueError, TypeError):
             pass
-    return default or date.today()
+    return default or timezone.localdate()
 
 
 def _get_channel_filters(request):
@@ -473,6 +474,21 @@ def _coerce_timezone(*candidates: str | None) -> str:
     return "UTC"
 
 
+def _with_display_date(platform_posts, display_tz: str) -> list:
+    """Attach the calendar date each row falls on in the display zone.
+
+    The queue groups rows under date headings, and ``effective_at.date`` is the
+    UTC date: 07:00 in Kuala Lumpur would sit under the previous day.
+    """
+    import zoneinfo
+
+    zone = zoneinfo.ZoneInfo(display_tz)
+    rows = list(platform_posts)
+    for row in rows:
+        row.display_date = row.effective_at.astimezone(zone).date() if row.effective_at else None
+    return rows
+
+
 def _get_tab_context(request, workspace, tab: str) -> dict:
     """Build the template context for one publish tab partial.
 
@@ -509,7 +525,7 @@ def _get_tab_context(request, workspace, tab: str) -> dict:
             .order_by("effective_at", "-post__created_at")
         )
         platform_posts = _apply_pp_publish_filters(platform_posts, request)
-        return {**base_ctx, "platform_posts": platform_posts[:200]}
+        return {**base_ctx, "platform_posts": _with_display_date(platform_posts[:200], display_tz)}
 
     if tab == "drafts":
         platform_posts = (

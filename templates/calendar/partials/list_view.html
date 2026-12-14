@@ -2,6 +2,7 @@
 List view - table format of posts.
 Context: posts, workspace.
 {% endcomment %}
+{% load tz %}
 
 <div x-data class="bg-white overflow-x-auto" style="animation: slideUp 200ms cubic-bezier(0.16,1,0.3,1) both">
     {% if posts %}
@@ -27,8 +28,10 @@ Context: posts, workspace.
                 </td>
                 <td class="px-4 py-3 text-xs text-stone-500 tabular-nums whitespace-nowrap">
                     {% if post.scheduled_at %}
+                    {% timezone display_timezone %}
                     {{ post.scheduled_at|date:"M d, Y" }}<br>
                     <span class="text-stone-400">{{ post.scheduled_at|date:"H:i" }}</span>
+                    {% endtimezone %}
                     {% else %}
                     <span class="text-stone-300">Not scheduled</span>
                     {% endif %}
