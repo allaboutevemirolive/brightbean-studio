@@ -463,6 +463,12 @@ def _is_insufficient_scope(exc: Exception) -> bool:
     them all up here, sniff the message for the common signals.
     """
     msg = str(exc).lower()
+    # Meta answers a post that no longer exists with "Unsupported get request.
+    # Object with ID '…' does not exist, cannot be loaded due to missing
+    # permissions, …". That says nothing about the token, and reconnecting
+    # cannot bring the post back.
+    if "unsupported get request" in msg and "does not exist" in msg:
+        return False
     return any(
         marker in msg
         for marker in (

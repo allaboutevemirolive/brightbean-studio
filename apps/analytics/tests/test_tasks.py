@@ -310,6 +310,26 @@ def test_no_analytics_platforms_all_have_a_zero_backfill_window():
     )
 
 
+@pytest.mark.parametrize(
+    ("message", "expected"),
+    [
+        # A deleted post: Meta's wording mentions permissions, but the token is fine.
+        (
+            'Threads API error 400: {"error":{"message":"Unsupported get request. Object with ID \'1\' does not '
+            'exist, cannot be loaded due to missing permissions, or does not support this operation",'
+            '"code":100,"error_subcode":33}}',
+            False,
+        ),
+        ('Threads API error 403: {"error":{"message":"Application does not have permission","code":10}}', True),
+        ("insufficient_scope: threads_manage_insights", True),
+    ],
+)
+def test_a_deleted_post_does_not_ask_for_a_reconnect(message, expected):
+    from apps.analytics.tasks import _is_insufficient_scope
+
+    assert _is_insufficient_scope(APIError(message, platform="threads")) is expected
+
+
 # ---------------------------------------------------------------------------
 # The incident: a failed fetch used to make a post permanently "due".
 # ---------------------------------------------------------------------------
