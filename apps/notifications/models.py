@@ -1,7 +1,10 @@
+import secrets
 import uuid
 
 from django.conf import settings
 from django.db import models
+
+from apps.common.encryption import EncryptedTextField
 
 
 class EventType(models.TextChoices):
@@ -29,12 +32,41 @@ class Channel(models.TextChoices):
     IN_APP = "in_app", "In-App"
     EMAIL = "email", "Email"
     WEBHOOK = "webhook", "Webhook"
+    TELEGRAM = "telegram", "Telegram"
+    SLACK = "slack", "Slack"
 
 
 class DeliveryStatus(models.TextChoices):
     PENDING = "pending", "Pending"
     DELIVERED = "delivered", "Delivered"
     FAILED = "failed", "Failed"
+
+
+def _new_secret() -> str:
+    return secrets.token_hex(32)
+
+
+class AlertDestination(models.Model):
+    """Where a user's alerts go outside the app."""
+
+    user = models.OneToOneField(
+        settings.AUTH_USER_MODEL,
+        on_delete=models.CASCADE,
+        related_name="alert_destination",
+    )
+    telegram_bot_token = EncryptedTextField(blank=True, default="")
+    telegram_chat_id = models.CharField(max_length=64, blank=True, default="")
+    slack_webhook_url = EncryptedTextField(blank=True, default="")
+    webhook_url = EncryptedTextField(blank=True, default="")
+    # Signs this user's webhook calls. Not SECRET_KEY: the receiver must hold it.
+    webhook_secret = EncryptedTextField(blank=True, default=_new_secret)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "notifications_alert_destination"
+
+    def __str__(self):
+        return f"Alert destinations for {self.user}"
 
 
 class Notification(models.Model):

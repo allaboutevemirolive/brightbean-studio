@@ -20,6 +20,7 @@ import os
 import tempfile
 import threading
 import time
+import zoneinfo
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
 
@@ -1185,12 +1186,13 @@ class PublishEngine:
             author = platform_post.post.author
             if not author:
                 return
-            platform = platform_post.social_account.get_platform_display()
+            account = platform_post.social_account
+            platform = account.get_platform_display()
             notify(
                 author,
                 EventType.POST_FAILED,
-                title=f"{platform} post failed to publish",
-                body=platform_post.publish_error,
+                title=f"{platform} post failed to publish ({account.display_label})",
+                body=_failure_details(platform_post),
                 data={
                     "post_id": str(platform_post.post_id),
                     "platform_post_id": str(platform_post.id),
@@ -1513,6 +1515,24 @@ class PublishEngine:
         if latest and post.published_at != latest:
             post.published_at = latest
             post.save(update_fields=["published_at", "updated_at"])
+
+
+def _failure_details(platform_post) -> str:
+    """Enough to act on from a phone: which account, when, why, and which post."""
+    account = platform_post.social_account
+    lines = [platform_post.publish_error]
+    if platform_post.publish_error_reason:
+        lines.append(f"{account.get_platform_display()} says: {platform_post.publish_error_reason}")
+    lines.append(f"Account: {account.display_label}")
+    due = platform_post.scheduled_at or platform_post.post.scheduled_at
+    if due:
+        zone = platform_post.post.workspace.effective_timezone or "UTC"
+        local = due.astimezone(zoneinfo.ZoneInfo(zone))
+        lines.append(f"Was due: {local:%d %b %Y %H:%M} ({zone})")
+    caption = " ".join((platform_post.effective_caption or "").split())
+    if caption:
+        lines.append(f"Post: {caption[:120]}")
+    return "\n".join(lines)
 
 
 def _can_find_posts(platform: str) -> bool:

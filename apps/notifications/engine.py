@@ -27,6 +27,7 @@ from django.utils import timezone
 from apps.common.mail import EmailNotSentError, send_or_raise
 from apps.settings_manager.defaults import APP_DEFAULTS
 
+from .alerts import destination_for, is_configured, send_slack, send_telegram
 from .models import (
     Channel,
     DeliveryStatus,
@@ -120,7 +121,14 @@ DEFAULT_CHANNELS: dict[str, dict[str, bool]] = {
     EventType.POST_CHANGES_REQUESTED: {Channel.IN_APP: True, Channel.EMAIL: True},
     EventType.POST_REJECTED: {Channel.IN_APP: True, Channel.EMAIL: True},
     EventType.POST_PUBLISHED: {Channel.IN_APP: True, Channel.EMAIL: False},
-    EventType.POST_FAILED: {Channel.IN_APP: True, Channel.EMAIL: True},
+    # Telegram, Slack and webhook only apply once the user gives an address.
+    EventType.POST_FAILED: {
+        Channel.IN_APP: True,
+        Channel.EMAIL: True,
+        Channel.TELEGRAM: True,
+        Channel.SLACK: True,
+        Channel.WEBHOOK: True,
+    },
     EventType.NEW_INBOX_MESSAGE: {Channel.IN_APP: True, Channel.EMAIL: False},
     EventType.INBOX_SLA_OVERDUE: {Channel.IN_APP: True, Channel.EMAIL: True},
     EventType.CLIENT_APPROVAL_REQUESTED: {Channel.IN_APP: False, Channel.EMAIL: True},
@@ -231,13 +239,24 @@ def _resolve_channels(user, event_type: str, pref_cache: dict | None = None) -> 
 
     defaults = DEFAULT_CHANNELS.get(event_type, {})
     channels: list[str] = []
+    destination = None
+    looked_up = False
 
-    for channel_value in [Channel.IN_APP, Channel.EMAIL, Channel.WEBHOOK]:
-        if channel_value in pref_map:
-            if pref_map[channel_value]:
-                channels.append(str(channel_value))
-        elif defaults.get(channel_value, False):
-            channels.append(str(channel_value))
+    for channel_value in [Channel.IN_APP, Channel.EMAIL, Channel.WEBHOOK, Channel.TELEGRAM, Channel.SLACK]:
+        chosen = channel_value in pref_map
+        if not (pref_map[channel_value] if chosen else defaults.get(channel_value, False)):
+            continue
+        # A default only counts where there is somewhere to send it. A webhook
+        # switched on by hand keeps working: its URL may travel with the event.
+        needs_address = channel_value in (Channel.TELEGRAM, Channel.SLACK) or (
+            channel_value == Channel.WEBHOOK and not chosen
+        )
+        if needs_address:
+            if not looked_up:
+                destination, looked_up = destination_for(user), True
+            if not is_configured(destination, channel_value):
+                continue
+        channels.append(str(channel_value))
 
     return channels
 
@@ -318,6 +337,8 @@ def _dispatch(delivery: NotificationDelivery) -> None:
             _dispatch_email(delivery)
         elif delivery.channel == Channel.WEBHOOK:
             _dispatch_webhook(delivery)
+        elif delivery.channel in (Channel.TELEGRAM, Channel.SLACK):
+            _dispatch_chat(delivery)
         else:
             logger.warning("Unknown channel: %s", delivery.channel)
             return
@@ -382,6 +403,19 @@ def _dispatch_email(delivery: NotificationDelivery) -> None:
     send_or_raise(msg)
 
 
+def _dispatch_chat(delivery: NotificationDelivery) -> None:
+    """Send notification as a Telegram or Slack message."""
+    notification = delivery.notification
+    destination = destination_for(notification.user)
+    if not is_configured(destination, delivery.channel):
+        raise RuntimeError("No address is set for this channel any more")
+
+    app_url = getattr(settings, "APP_URL", "").rstrip("/")
+    text = "\n\n".join(part for part in (notification.title, notification.body, app_url) if part)
+    send = send_telegram if delivery.channel == Channel.TELEGRAM else send_slack
+    send(destination, text)
+
+
 def _dispatch_webhook(delivery: NotificationDelivery) -> None:
     """Send notification via webhook (HTTP POST with HMAC-SHA256 signature).
 
@@ -399,9 +433,13 @@ def _dispatch_webhook(delivery: NotificationDelivery) -> None:
     notification = delivery.notification
 
     webhook_url = notification.data.get("webhook_url")
+    webhook_secret = getattr(settings, "WEBHOOK_SECRET", settings.SECRET_KEY)
     if not webhook_url:
-        logger.info("No webhook_url in notification data, skipping webhook delivery")
-        return
+        destination = destination_for(notification.user)
+        if not is_configured(destination, Channel.WEBHOOK):
+            logger.info("No webhook URL for this notification, skipping webhook delivery")
+            return
+        webhook_url, webhook_secret = destination.webhook_url, destination.webhook_secret
 
     # Re-validate immediately before the request. The single-pass DNS resolve
     # used by is_safe_url is reused by httpx via the OS resolver cache; this
@@ -421,7 +459,6 @@ def _dispatch_webhook(delivery: NotificationDelivery) -> None:
         default=str,
     ).encode("utf-8")
 
-    webhook_secret = getattr(settings, "WEBHOOK_SECRET", settings.SECRET_KEY)
     signature = hmac.new(
         webhook_secret.encode("utf-8"),
         payload,

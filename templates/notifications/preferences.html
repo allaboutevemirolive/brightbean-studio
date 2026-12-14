@@ -29,7 +29,7 @@
             </div>
 
             {# Table header #}
-            <div class="grid grid-cols-[1fr_80px_80px_80px] gap-0 px-5 py-2.5 border-b border-stone-100 bg-stone-50/30">
+            <div class="grid gap-0 px-5 py-2.5 border-b border-stone-100 bg-stone-50/30" style="grid-template-columns: 1fr repeat({{ channel_choices|length }}, 68px);">
                 <div class="text-[10px] font-bold text-stone-400 uppercase tracking-widest">Event</div>
                 {% for ch_value, ch_label in channel_choices %}
                 <div class="text-[10px] font-bold text-stone-400 uppercase tracking-widest text-center">{{ ch_label }}</div>
@@ -38,7 +38,7 @@
 
             {# Rows #}
             {% for row in matrix %}
-            <div class="grid grid-cols-[1fr_80px_80px_80px] gap-0 px-5 py-3 border-b border-stone-50 last:border-b-0 hover:bg-stone-50/50 transition-colors duration-100 items-center">
+            <div class="grid gap-0 px-5 py-3 border-b border-stone-50 last:border-b-0 hover:bg-stone-50/50 transition-colors duration-100 items-center" style="grid-template-columns: 1fr repeat({{ channel_choices|length }}, 68px);">
                 <div class="text-[13px] text-stone-700 font-medium pr-4">{{ row.event_label }}</div>
                 {% for toggle in row.channel_toggles %}
                 <div class="flex justify-center">
@@ -55,6 +55,51 @@
                 {% endfor %}
             </div>
             {% endfor %}
+        </div>
+
+        {# Alerts outside the app #}
+        <div class="bg-white border border-stone-200 rounded-xl overflow-hidden shadow-[0_1px_2px_rgba(23,20,18,0.05)] mb-5">
+            <div class="px-5 py-4 border-b border-stone-100 bg-stone-50/50">
+                <h3 class="text-[13px] font-semibold text-stone-900">Alerts outside the app</h3>
+                <p class="text-xs text-stone-500 mt-0.5">Hear about a failed post without opening Studio. Saved values are not shown again; leave a field empty to keep it.</p>
+            </div>
+            <div class="p-5 space-y-5">
+                <div>
+                    <p class="text-[13px] font-semibold text-stone-900">Telegram</p>
+                    <p class="text-xs text-stone-500 mt-0.5 mb-2">Create a bot with @BotFather, send it a message, then enter its token and your chat ID.</p>
+                    <div class="grid grid-cols-2 gap-3">
+                        <input type="password" name="telegram_bot_token" autocomplete="off" aria-label="Telegram bot token"
+                               placeholder="{% if destination.telegram_bot_token %}Token saved{% else %}Bot token{% endif %}" class="form-input w-full text-[13px]">
+                        <input type="text" name="telegram_chat_id" aria-label="Telegram chat ID"
+                               placeholder="{% if destination.telegram_chat_id %}{{ destination.telegram_chat_id }}{% else %}Chat ID{% endif %}" class="form-input w-full text-[13px]">
+                    </div>
+                    {% if destination.telegram_bot_token %}
+                    <label class="mt-1.5 flex items-center gap-1.5 text-xs text-stone-500"><input type="checkbox" name="remove_telegram"> Remove Telegram</label>
+                    {% endif %}
+                </div>
+                <div>
+                    <p class="text-[13px] font-semibold text-stone-900">Slack</p>
+                    <input type="password" name="slack_webhook_url" autocomplete="off" aria-label="Slack incoming webhook URL"
+                           placeholder="{% if destination.slack_webhook_url %}Webhook saved{% else %}https://hooks.slack.com/services/…{% endif %}" class="form-input w-full text-[13px] mt-2">
+                    {% if destination.slack_webhook_url %}
+                    <label class="mt-1.5 flex items-center gap-1.5 text-xs text-stone-500"><input type="checkbox" name="remove_slack"> Remove Slack</label>
+                    {% endif %}
+                </div>
+                <div>
+                    <p class="text-[13px] font-semibold text-stone-900">Webhook</p>
+                    <p class="text-xs text-stone-500 mt-0.5 mb-2">A JSON POST, signed in the X-Signature-256 header.</p>
+                    <input type="password" name="webhook_url" autocomplete="off" aria-label="Webhook URL"
+                           placeholder="{% if destination.webhook_url %}URL saved{% else %}https://example.com/hook{% endif %}" class="form-input w-full text-[13px]">
+                    {% if destination.webhook_url %}
+                    <p class="mt-1.5 text-xs text-stone-500 break-all">Signing secret: <code>{{ destination.webhook_secret }}</code></p>
+                    <label class="mt-1.5 flex items-center gap-1.5 text-xs text-stone-500"><input type="checkbox" name="remove_webhook"> Remove webhook</label>
+                    {% endif %}
+                </div>
+                <button type="submit" formaction="{% url 'notifications:test_alert' %}"
+                        class="px-4 py-2 text-xs font-semibold text-stone-700 bg-stone-100 rounded-full hover:bg-stone-200 cursor-pointer">
+                    Save and send a test
+                </button>
+            </div>
         </div>
 
         {# Quiet hours & digest #}

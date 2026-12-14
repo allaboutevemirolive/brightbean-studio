@@ -12,5 +12,6 @@ urlpatterns = [
     path("mark-all-read/", views.mark_all_read, name="mark_all_read"),
     path("<uuid:notification_id>/read/", views.mark_as_read, name="mark_as_read"),
     path("preferences/", views.preferences, name="preferences"),
+    path("preferences/test-alert/", views.send_test_alert, name="test_alert"),
     path("unsubscribe/<str:token>/", unsubscribe_views.unsubscribe, name="unsubscribe"),
 ]

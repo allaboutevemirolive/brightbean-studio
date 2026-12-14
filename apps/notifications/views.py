@@ -1,10 +1,16 @@
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.http import JsonResponse
 from django.shortcuts import redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
+from django_ratelimit.decorators import ratelimit
 
+from apps.common.validators import is_safe_url
+
+from .alerts import destination_for, is_configured, send_slack, send_telegram, validate_telegram
 from .models import (
+    AlertDestination,
     Channel,
     EventType,
     Notification,
@@ -140,10 +146,12 @@ def preferences(request):
 
     quiet_hours, _ = QuietHours.objects.get_or_create(user=request.user)
 
+    destination = destination_for(request.user)
     context = {
         "matrix": matrix,
         "channel_choices": Channel.choices,
         "quiet_hours": quiet_hours,
+        "destination": destination,
     }
     return render(request, "notifications/preferences.html", context)
 
@@ -182,8 +190,75 @@ def _save_preferences(request):
     quiet_hours.digest_mode = "digest_mode" in request.POST
     quiet_hours.save()
 
-    from django.contrib import messages
+    for error in _save_destinations(request):
+        messages.error(request, error)
 
     messages.success(request, "Notification preferences saved.")
 
+    return redirect("notifications:preferences")
+
+
+def _save_destinations(request) -> list[str]:
+    """Store the alert addresses from the form, returning what was refused.
+
+    Saved secrets are never sent back to the page, so an empty field keeps what
+    is there and a "remove" box clears it.
+    """
+    posted = {
+        name: request.POST.get(name, "").strip()
+        for name in ("telegram_bot_token", "telegram_chat_id", "slack_webhook_url", "webhook_url")
+    }
+    removals = {name for name in ("telegram", "slack", "webhook") if f"remove_{name}" in request.POST}
+    if not any(posted.values()) and not removals:
+        return []
+
+    destination, _ = AlertDestination.objects.get_or_create(user=request.user)
+    errors = validate_telegram(posted["telegram_bot_token"], posted["telegram_chat_id"])
+    if not errors:
+        for name in ("telegram_bot_token", "telegram_chat_id"):
+            if posted[name]:
+                setattr(destination, name, posted[name])
+    for name, label in (("slack_webhook_url", "Slack"), ("webhook_url", "Webhook")):
+        url = posted[name]
+        if not url:
+            continue
+        if not url.startswith("https://") or not is_safe_url(url):
+            errors.append(f"The {label} URL must be a public https address.")
+        else:
+            setattr(destination, name, url)
+
+    if "telegram" in removals:
+        destination.telegram_bot_token = destination.telegram_chat_id = ""
+    if "slack" in removals:
+        destination.slack_webhook_url = ""
+    if "webhook" in removals:
+        destination.webhook_url = ""
+    destination.save()
+    return errors
+
+
+@login_required
+@require_POST
+@ratelimit(key="user", rate="6/m", method="POST", block=True)
+def send_test_alert(request):
+    """Save the addresses on the form, then send a test message to each."""
+    errors = _save_destinations(request)
+    destination = destination_for(request.user)
+    sent = []
+    for channel, send in ((Channel.TELEGRAM, send_telegram), (Channel.SLACK, send_slack)):
+        if not is_configured(destination, channel):
+            continue
+        try:
+            send(destination, "Test alert from BrightBean Studio. Failed posts will be reported here.")
+        except RuntimeError as exc:
+            errors.append(str(exc))
+        else:
+            sent.append(channel.label)
+
+    for error in errors:
+        messages.error(request, error)
+    if sent:
+        messages.success(request, f"Test alert sent to {' and '.join(sent)}.")
+    elif not errors:
+        messages.info(request, "Add a Telegram or Slack address to send a test.")
     return redirect("notifications:preferences")
