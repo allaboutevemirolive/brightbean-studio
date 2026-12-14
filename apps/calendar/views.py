@@ -1214,6 +1214,58 @@ def reschedule_post(request, workspace_id):
     )
 
 
+@login_required
+@require_permission("publish_directly")
+@require_POST
+def retry_platform_post(request, workspace_id):
+    """Send one failed post again, now."""
+    from apps.composer.services import require_publishable, sync_post_scheduled_at
+    from apps.publisher.engine import PublishEngine
+
+    workspace = _get_workspace(request, workspace_id)
+    platform_post = get_object_or_404(
+        PlatformPost.objects.select_related("post__workspace", "post__author", "social_account"),
+        id=_coerce_uuid(request.POST.get("platform_post_id")),
+        post__workspace=workspace,
+    )
+    post = platform_post.post
+
+    if not can_edit_post(request, post):
+        return HttpResponse("You do not have permission to publish this post.", status=403)
+    if platform_post.status != PlatformPost.Status.FAILED:
+        return HttpResponse("Only a failed post can be retried.", status=400)
+
+    done = HttpResponse(status=204, headers={"HX-Trigger": "postRetried"})
+    if request.POST.get("from") == "composer":
+        done["HX-Refresh"] = "true"
+
+    # A failure with an unknown outcome may have gone out after all.
+    if PublishEngine().adopt_earlier_attempt(platform_post):
+        return done
+
+    try:
+        require_publishable(platform_post)
+    except ValueError as exc:
+        return HttpResponse(str(exc), status=400)
+
+    platform_post.scheduled_at = timezone.now()
+    platform_post.transition_to("scheduled")
+    platform_post.save(update_fields=[*PlatformPost.TRANSITION_FIELDS, "scheduled_at", "updated_at"])
+    QueueEntry.objects.filter(post=post, queue__social_account=platform_post.social_account).update(
+        assigned_slot_datetime=platform_post.scheduled_at
+    )
+    sync_post_scheduled_at(post)
+    return done
+
+
+def _coerce_uuid(value) -> str:
+    """``value`` as a UUID string, or the nil UUID (matches nothing) if it isn't one."""
+    try:
+        return str(uuid.UUID(str(value)))
+    except ValueError:
+        return str(uuid.UUID(int=0))
+
+
 def _promotes_to_scheduled(pp) -> bool:
     """Whether bulk publish moves ``pp`` into ``scheduled``, not just in time.
 

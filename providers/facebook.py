@@ -20,6 +20,7 @@ from .meta_messaging import (
     resolve_recipient_id,
 )
 from .meta_oauth import facebook_login_params
+from .recent_posts import match_recent_post
 from .types import (
     AccountMetrics,
     AccountProfile,
@@ -334,6 +335,23 @@ class FacebookProvider(SocialProvider):
         if content.post_type == PostType.VIDEO and content.media_urls:
             return self._publish_video(access_token, page_id, content)
         return self._publish_text_or_link(access_token, page_id, content)
+
+    def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
+        page_id = self.credentials.get("page_id", "me")
+        resp = self._request(
+            "GET",
+            f"{BASE_URL}/{page_id}/feed",
+            access_token=access_token,
+            params={"fields": "id,message,created_time", "limit": 25},
+        )
+        return match_recent_post(
+            (
+                (self._stored_post_id(p.get("id", "")), p.get("message"), p.get("created_time"))
+                for p in resp.json().get("data", [])
+            ),
+            text=text,
+            since=since,
+        )
 
     def _publish_text_or_link(self, access_token: str, page_id: str, content: PublishContent) -> PublishResult:
         payload: dict = {"message": content.text}

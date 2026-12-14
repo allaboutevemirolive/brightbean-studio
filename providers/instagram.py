@@ -32,6 +32,7 @@ from .meta_messaging import (
     validate_instagram_text,
 )
 from .meta_oauth import facebook_login_params
+from .recent_posts import match_recent_post
 from .types import (
     AccountMetrics,
     AccountProfile,
@@ -337,6 +338,19 @@ class InstagramProvider(SocialProvider):
         if content.post_type == PostType.CAROUSEL and len(content.media_urls) > 1:
             return self._publish_carousel(access_token, ig_user_id, content)
         return self._publish_single(access_token, ig_user_id, content)
+
+    def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
+        resp = self._request(
+            "GET",
+            f"{BASE_URL}/{self._get_ig_user_id(access_token)}/media",
+            access_token=access_token,
+            params={"fields": "id,caption,timestamp", "limit": 25},
+        )
+        return match_recent_post(
+            ((p.get("id"), p.get("caption"), p.get("timestamp")) for p in resp.json().get("data", [])),
+            text=text,
+            since=since,
+        )
 
     def _publish_single(self, access_token: str, ig_user_id: str, content: PublishContent) -> PublishResult:
         """Publish a single image, reel, or story."""

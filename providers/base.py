@@ -213,6 +213,14 @@ class SocialProvider(ABC):
     def publish_post(self, access_token: str, content: PublishContent) -> PublishResult:
         """Publish content to the platform."""
 
+    def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
+        """Id of a post of ours with this ``text`` created since ``since``.
+
+        Asked before retrying a publish whose outcome is unknown. Returns None
+        when there is no such post; raises when the platform can't be asked.
+        """
+        raise NotImplementedError(f"{self.platform_name} does not support looking up recent posts")
+
     def check_publish_status(self, access_token: str, handle: str) -> PublishStatus:
         """Ask the platform what became of an asynchronous publish.
 

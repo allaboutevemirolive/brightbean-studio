@@ -12,6 +12,7 @@ from datetime import UTC, datetime
 
 from .base import SocialProvider
 from .exceptions import PublishError
+from .recent_posts import match_recent_post
 from .types import (
     AccountProfile,
     AuthType,
@@ -272,6 +273,25 @@ class BlueskyProvider(SocialProvider):
             platform_post_id=uri,
             url=post_url,
             extra=data,
+        )
+
+    def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
+        did = self._request(
+            "GET",
+            f"{self.pds_url}/xrpc/com.atproto.server.getSession",
+            access_token=access_token,
+        ).json()["did"]
+        feed = self._request(
+            "GET",
+            f"{self.pds_url}/xrpc/app.bsky.feed.getAuthorFeed",
+            access_token=access_token,
+            params={"actor": did, "limit": 25, "filter": "posts_no_replies"},
+        ).json()
+        posts = (item.get("post", {}) for item in feed.get("feed", []))
+        return match_recent_post(
+            ((p.get("uri"), p.get("record", {}).get("text"), p.get("record", {}).get("createdAt")) for p in posts),
+            text=text,
+            since=since,
         )
 
     # ------------------------------------------------------------------

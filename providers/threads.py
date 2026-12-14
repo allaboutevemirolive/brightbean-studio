@@ -3,11 +3,13 @@
 from __future__ import annotations
 
 import logging
+from datetime import datetime
 import time
 from urllib.parse import urlencode
 
 from .base import SocialProvider
 from .exceptions import OAuthError, PublishError
+from .recent_posts import match_recent_post
 from .types import (
     AccountProfile,
     AuthType,
@@ -246,6 +248,19 @@ class ThreadsProvider(SocialProvider):
             return self._publish_carousel(access_token, user_id, content)
 
         return self._publish_single(access_token, user_id, content)
+
+    def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
+        resp = self._request(
+            "GET",
+            f"{API_BASE}/me/threads",
+            access_token=access_token,
+            params={"fields": "id,text,timestamp", "limit": 25},
+        )
+        return match_recent_post(
+            ((p.get("id"), p.get("text"), p.get("timestamp")) for p in resp.json().get("data", [])),
+            text=text[: self.max_caption_length],
+            since=since,
+        )
 
     def _publish_single(
         self,

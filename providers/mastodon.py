@@ -13,6 +13,7 @@ from urllib.parse import urlencode
 
 from .base import SocialProvider
 from .exceptions import APIError, OAuthError, PublishError
+from .recent_posts import match_recent_post, plain_text
 from .types import (
     AccountProfile,
     AuthType,
@@ -267,6 +268,20 @@ class MastodonProvider(SocialProvider):
     # ------------------------------------------------------------------
     # Publishing
     # ------------------------------------------------------------------
+
+    def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
+        account_id = self.get_profile(access_token).platform_id
+        resp = self._request(
+            "GET",
+            f"{self.instance_url}/api/v1/accounts/{account_id}/statuses",
+            access_token=access_token,
+            params={"limit": 25, "exclude_replies": "true"},
+        )
+        return match_recent_post(
+            ((p.get("id"), plain_text(p.get("content", "")), p.get("created_at")) for p in resp.json()),
+            text=text,
+            since=since,
+        )
 
     def publish_post(self, access_token: str, content: PublishContent) -> PublishResult:
         """Publish a status to Mastodon."""

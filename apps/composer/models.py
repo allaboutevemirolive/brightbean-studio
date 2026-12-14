@@ -363,6 +363,8 @@ class PlatformPost(models.Model):
         "retry_count",
         "next_retry_at",
         "publish_error",
+        "publish_error_reason",
+        "first_attempted_at",
     )
 
     # Statuses that must never be removed by *accidental* deletion paths
@@ -471,6 +473,11 @@ class PlatformPost(models.Model):
         help_text="The post ID on the platform after publishing.",
     )
     publish_error = models.TextField(blank=True, default="")
+    # The network's own words for that failure, when it gave any.
+    publish_error_reason = models.CharField(max_length=300, blank=True, default="", db_default="")
+    # When the current run of publish attempts began. A retry looks for a post
+    # made since then before sending another.
+    first_attempted_at = models.DateTimeField(blank=True, null=True)
     published_at = models.DateTimeField(blank=True, null=True)
 
     # First-comment outcome. Kept in dedicated columns rather than in
@@ -578,6 +585,8 @@ class PlatformPost(models.Model):
             self.retry_count = 0
             self.next_retry_at = None
             self.publish_error = ""
+            self.publish_error_reason = ""
+            self.first_attempted_at = None
             # The handle belongs to the *previous* attempt. Left in place, the
             # confirmation sweep would treat it as this attempt's and settle the
             # post against an outcome that has nothing to do with it — reporting

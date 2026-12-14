@@ -6,7 +6,13 @@ from unittest.mock import MagicMock, patch
 from django.test import SimpleTestCase, TestCase
 from django.utils import timezone
 
-from apps.publisher.engine import MAX_RETRIES, RETRY_BACKOFF, PublishEngine, _resolve_publish_credentials
+from apps.publisher.engine import (
+    MAX_RETRIES,
+    OUTAGE_RETRY_BACKOFF,
+    RETRY_BACKOFF,
+    PublishEngine,
+    _resolve_publish_credentials,
+)
 from apps.publisher.models import PublishLog, RateLimitState
 from providers.types import AuthType, PostType, PublishResult
 
@@ -727,7 +733,8 @@ class PublishErrorIsNeverRawTest(TestCase):
         # row that is not mid-attempt — a ``scheduled`` row belongs to a pending
         # retry, and overwriting it would discard that retry and report a
         # failure that had not happened.
-        self.platform_post.retry_count = MAX_RETRIES
+        # A server error earns the outage retries too, so those must be spent.
+        self.platform_post.retry_count = MAX_RETRIES + len(OUTAGE_RETRY_BACKOFF)
         self.platform_post.status = PlatformPost.Status.PUBLISHING
         self.platform_post.save(update_fields=["retry_count", "status"])
 

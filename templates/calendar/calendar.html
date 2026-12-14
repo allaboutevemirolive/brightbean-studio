@@ -629,6 +629,7 @@ function publishList() {
 
         init() {
             window.addEventListener('post-deleted', () => this.reloadTab());
+            window.addEventListener('postRetried', () => this.reloadTab());
         },
 
         switchTab(tab) {

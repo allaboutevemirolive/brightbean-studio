@@ -365,6 +365,13 @@
                     <p class="text-xs text-red-600 pl-5.5">
                         <span class="font-semibold">{{ pp.social_account.account_name|default:pp.social_account.account_handle }}:</span>
                         {{ pp.publish_error }}
+                        {% if pp.publish_error_reason %}<span class="block">{{ pp.social_account.get_platform_display }} says: &ldquo;{{ pp.publish_error_reason }}&rdquo;</span>{% endif %}
+                        <button type="button"
+                                class="font-semibold text-red-700 hover:text-red-900 underline underline-offset-2 cursor-pointer disabled:opacity-50"
+                                hx-post="{% url 'calendar:retry_platform_post' workspace_id=workspace.id %}"
+                                hx-vals='{"platform_post_id": "{{ pp.id }}", "from": "composer"}'
+                                hx-params="platform_post_id,from"
+                                hx-swap="none" hx-disabled-elt="this">Retry now</button>
                     </p>
                     {% endfor %}
                     {% if post %}

@@ -23,6 +23,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from datetime import timedelta
 
+import httpx
 from background_task import background
 from django.conf import settings
 from django.core.cache import cache
@@ -45,15 +46,18 @@ from apps.social_accounts.error_messages import (
     PUBLISH_CONFIRM_TIMEOUT_MESSAGE,
     PUBLISH_GENERIC_MESSAGE,
     PUBLISH_INTERRUPTED_MESSAGE,
+    PUBLISH_OUTAGE_MESSAGE,
     PUBLISH_RATE_LIMIT_MESSAGE,
     PUBLISH_UNCONFIRMED_MESSAGE,
     exhausted_publish_message,
     friendly_first_comment_error,
     friendly_publish_error,
     is_credential_rejection,
+    platform_reason,
 )
-from providers import VIDEO_POST_TYPES, get_provider
-from providers.exceptions import ProviderError, PublishError, RateLimitError
+from providers import PROVIDER_REGISTRY, VIDEO_POST_TYPES, get_provider
+from providers.base import SocialProvider
+from providers.exceptions import APIError, ProviderError, PublishError, RateLimitError
 from providers.types import PostType, PublishContent, PublishState
 
 from .models import PublishLog, RateLimitState
@@ -62,6 +66,11 @@ logger = logging.getLogger(__name__)
 
 # Retry backoff schedule (in seconds)
 RETRY_BACKOFF = [60, 300, 1800]  # 1min, 5min, 30min
+# A platform outage outlasts those 36 minutes easily, so server errors and
+# connection failures carry on: 1h, 1h, 2h, 2h.
+OUTAGE_RETRY_BACKOFF = [3600, 3600, 7200, 7200]
+# Clock difference allowed when looking for a post an earlier attempt created.
+_RECENT_POST_MARGIN = timedelta(minutes=2)
 
 
 def _resolve_publish_credentials(account):
@@ -594,6 +603,8 @@ class PublishEngine:
         """
         start_time = time.monotonic()
         account = platform_post.social_account
+        if not platform_post.retry_count:
+            platform_post.first_attempted_at = timezone.now()
 
         # Check rate limits
         rate_state = RateLimitState.objects.filter(
@@ -605,12 +616,27 @@ class PublishEngine:
             error_msg = f"Rate limited until {rate_state.window_resets_at}"
             # Our own sentence, not a provider body — but routed through the
             # same parameter so publish_error has exactly one writer.
-            self._schedule_retry(platform_post, error_msg, user_message=PUBLISH_RATE_LIMIT_MESSAGE)
+            self._schedule_retry(
+                platform_post,
+                error_msg,
+                user_message=PUBLISH_RATE_LIMIT_MESSAGE,
+                # A row already riding out an outage keeps waiting.
+                outage=platform_post.retry_count > MAX_RETRIES,
+            )
             return {"success": False, "error": error_msg}
 
         try:
-            # Get the provider for this platform
-            result = self._dispatch_to_provider(platform_post, media_cache=media_cache)
+            existing = self._find_earlier_attempt(platform_post) if platform_post.retry_count else None
+            if existing:
+                logger.warning(
+                    "PlatformPost %s is already on the platform as %s; not publishing it again",
+                    platform_post.id,
+                    existing,
+                )
+                result = {"success": True, "platform_post_id": existing, "response": {}}
+            else:
+                # Get the provider for this platform
+                result = self._dispatch_to_provider(platform_post, media_cache=media_cache)
 
             duration_ms = int((time.monotonic() - start_time) * 1000)
 
@@ -630,6 +656,7 @@ class PublishEngine:
                 platform_post.retry_count = 0
                 platform_post.next_retry_at = None
                 platform_post.publish_error = ""
+                platform_post.publish_error_reason = ""
 
                 if result.get("async_publish"):
                     # The platform only took delivery — it has not published
@@ -704,16 +731,60 @@ class PublishEngine:
             )
 
             user_message = friendly_publish_error(e)
+            reason = platform_reason(e)
             if getattr(e, "retryable", True) and not _refused_a_live_token(platform_post.social_account, e):
                 self._schedule_retry(
                     platform_post,
                     error_msg,
                     user_message=user_message,
+                    reason_text=reason,
                     retry_at=getattr(e, "resets_at", None),
+                    outage=_can_ride_out(platform_post, e),
                 )
             else:
-                self._fail_permanently(platform_post, error_msg, user_message=user_message)
+                self._fail_permanently(platform_post, error_msg, user_message=user_message, reason_text=reason)
             return {"success": False, "error": error_msg}
+
+    def adopt_earlier_attempt(self, platform_post) -> bool:
+        """Mark a failed row published if its post turns out to be on the platform."""
+        try:
+            found = self._find_earlier_attempt(platform_post)
+        except Exception:
+            logger.warning("Could not check for an earlier copy of %s", platform_post.id, exc_info=True)
+            return False
+        if not found:
+            return False
+        self._mark_confirmed_published(platform_post, found)
+        return True
+
+    def _find_earlier_attempt(self, platform_post) -> str | None:
+        """Platform id of the post an earlier, failed-looking attempt created.
+
+        Returns None when there is none, or the platform offers no way to look.
+        If it does but can't be asked right now, a post already past the normal
+        retries raises rather than guessing: during a long outage, sending again
+        unchecked is how the same post goes out twice.
+        """
+        text = platform_post.effective_caption or ""
+        since = platform_post.first_attempted_at
+        if not since or not text.strip() or not _can_find_posts(platform_post.social_account.platform):
+            return None
+
+        account = platform_post.social_account
+        try:
+            provider, access_token = _provider_and_access_token(account)
+            found = provider.find_recent_post(access_token, text=text, since=since - _RECENT_POST_MARGIN)
+        except Exception:
+            if platform_post.retry_count > MAX_RETRIES:
+                raise
+            logger.warning("Could not check %s for an earlier copy of %s", account, platform_post.id, exc_info=True)
+            return None
+
+        # Another row's post with the same words is not this row's.
+        claimed = PlatformPost.objects.filter(social_account=account, platform_post_id=found).exclude(
+            pk=platform_post.pk
+        )
+        return None if found and claimed.exists() else found
 
     @staticmethod
     def _drop_queue_entry(platform_post):
@@ -1018,7 +1089,7 @@ class PublishEngine:
             return PostType.IMAGE
         return PostType.TEXT
 
-    def _fail_permanently(self, platform_post, error_msg, *, user_message, reason="non-retryable"):
+    def _fail_permanently(self, platform_post, error_msg, *, user_message, reason="non-retryable", reason_text=""):
         """Mark a post FAILED with no further retries.
 
         ``error_msg`` is the diagnostic and stays in the log line below and in
@@ -1061,6 +1132,7 @@ class PublishEngine:
         ).update(
             status=PlatformPost.Status.FAILED,
             publish_error=publish_error,
+            publish_error_reason=reason_text,
             updated_at=timezone.now(),
         )
 
@@ -1094,6 +1166,7 @@ class PublishEngine:
 
         platform_post.status = PlatformPost.Status.FAILED
         platform_post.publish_error = publish_error
+        platform_post.publish_error_reason = reason_text
         self._notify_publish_failed(platform_post)
 
     @staticmethod
@@ -1130,9 +1203,16 @@ class PublishEngine:
                 platform_post.id,
             )
 
-    def _schedule_retry(self, platform_post, error_msg, *, user_message, retry_at=None):
-        """Schedule a retry, honoring a provider's absolute reset time when given."""
-        if platform_post.retry_count >= MAX_RETRIES:
+    def _schedule_retry(
+        self, platform_post, error_msg, *, user_message, reason_text="", retry_at=None, outage=False
+    ):
+        """Schedule a retry, honoring a provider's absolute reset time when given.
+
+        ``outage`` keeps a post going past the normal retries, for failures that
+        are the platform's and can be retried without risking a second copy.
+        """
+        extended = platform_post.retry_count - MAX_RETRIES
+        if extended >= 0 and not (outage and extended < len(OUTAGE_RETRY_BACKOFF)):
             # A "We'll retry shortly" must not outlive the last retry, but a
             # specific message must not be swapped for a vaguer one either —
             # exhausted_publish_message keeps whichever is true.
@@ -1140,7 +1220,8 @@ class PublishEngine:
                 platform_post,
                 error_msg,
                 user_message=exhausted_publish_message(user_message),
-                reason=f"after {MAX_RETRIES} retries",
+                reason=f"after {platform_post.retry_count} retries",
+                reason_text=reason_text,
             )
             return
 
@@ -1158,7 +1239,11 @@ class PublishEngine:
                 retry_at = None
 
         if retry_at is None:
-            backoff_seconds = RETRY_BACKOFF[min(platform_post.retry_count, len(RETRY_BACKOFF) - 1)]
+            if extended >= 0:
+                backoff_seconds = OUTAGE_RETRY_BACKOFF[extended]
+                user_message = PUBLISH_OUTAGE_MESSAGE
+            else:
+                backoff_seconds = RETRY_BACKOFF[min(platform_post.retry_count, len(RETRY_BACKOFF) - 1)]
             next_retry_at = now + timedelta(seconds=backoff_seconds)
 
         platform_post.retry_count += 1
@@ -1167,6 +1252,7 @@ class PublishEngine:
         # once next_retry_at passes.
         platform_post.status = PlatformPost.Status.SCHEDULED
         platform_post.publish_error = (user_message or PUBLISH_GENERIC_MESSAGE)[:2000]
+        platform_post.publish_error_reason = reason_text
         platform_post.save()
 
         logger.info(
@@ -1186,7 +1272,7 @@ class PublishEngine:
             PlatformPost.objects.filter(
                 status=PlatformPost.Status.SCHEDULED,
                 retry_count__gt=0,
-                retry_count__lte=MAX_RETRIES,
+                retry_count__lte=MAX_RETRIES + len(OUTAGE_RETRY_BACKOFF),
                 next_retry_at__lte=now,
             )
             .exclude(post__platform_posts__status=PlatformPost.Status.ON_HOLD)
@@ -1389,6 +1475,7 @@ class PublishEngine:
         platform_post.status = PlatformPost.Status.PUBLISHED
         platform_post.published_at = timezone.now()
         platform_post.publish_error = ""
+        platform_post.publish_error_reason = ""
         platform_post.save()
 
         self._drop_queue_entry(platform_post)
@@ -1426,6 +1513,38 @@ class PublishEngine:
         if latest and post.published_at != latest:
             post.published_at = latest
             post.save(update_fields=["published_at", "updated_at"])
+
+
+def _can_find_posts(platform: str) -> bool:
+    """Whether the provider can look for a post it may already have published."""
+    provider_cls = PROVIDER_REGISTRY.get(platform)
+    return provider_cls is not None and provider_cls.find_recent_post is not SocialProvider.find_recent_post
+
+
+def _is_outage(exc) -> bool:
+    """A failure that is the platform's or the network's, not this post's."""
+    if isinstance(exc, httpx.TransportError):
+        return True
+    if not isinstance(exc, APIError):
+        return False
+    if (exc.status_code or 0) >= 500:
+        return True
+    error = exc.raw_response.get("error") if isinstance(exc.raw_response, dict) else None
+    return isinstance(error, dict) and error.get("is_transient") is True
+
+
+def _can_ride_out(platform_post, exc) -> bool:
+    """Whether retrying for hours is both worthwhile and safe.
+
+    Safe means the request never arrived, or the platform can be asked whether
+    the post is already there.
+    """
+    if not _is_outage(exc):
+        return False
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return True
+    text = platform_post.effective_caption or ""
+    return bool(text.strip()) and _can_find_posts(platform_post.social_account.platform)
 
 
 def _refused_a_live_token(account, exc) -> bool:

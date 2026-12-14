@@ -66,6 +66,18 @@ Shows all published/partially_published platform posts. Loaded via HTMX into #ta
                     {% if pp.status == "failed" and pp.publish_error %}
                     <p class="text-[11px] text-red-500 mt-1 max-w-[220px] truncate" title="{{ pp.publish_error }}">{{ pp.publish_error }}</p>
                     {% endif %}
+                    {% if pp.status == "failed" and pp.publish_error_reason %}
+                    <p class="text-[11px] text-red-700 mt-0.5 max-w-[220px] truncate" title="{{ pp.publish_error_reason }}">&ldquo;{{ pp.publish_error_reason }}&rdquo;</p>
+                    {% endif %}
+                    {% if pp.status == "failed" %}
+                    <button type="button" @click.stop
+                            hx-post="{% url 'calendar:retry_platform_post' workspace_id=workspace.id %}"
+                            hx-vals='{"platform_post_id": "{{ pp.id }}"}'
+                            hx-swap="none" hx-disabled-elt="this"
+                            class="mt-1.5 px-2.5 py-1 text-[11px] font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100 cursor-pointer disabled:opacity-50">
+                        Retry
+                    </button>
+                    {% endif %}
                     {% comment %}
                     Published, but its first comment never landed — amber, not red:
                     the post itself went out fine.

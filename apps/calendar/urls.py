@@ -11,6 +11,8 @@ urlpatterns = [
     path("reschedule/", views.reschedule_post, name="reschedule"),
     # Bulk selection actions (floating bar): draft / delete / publish
     path("bulk-action/", views.bulk_platform_action, name="bulk_platform_action"),
+    # One failed post, sent again now
+    path("retry/", views.retry_platform_post, name="retry_platform_post"),
     # Posting slots
     path("posting-slots/", views.posting_slots, name="posting_slots"),
     path("posting-slots/save/", views.save_posting_slot, name="save_posting_slot"),

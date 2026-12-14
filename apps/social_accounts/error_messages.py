@@ -52,6 +52,7 @@ PUBLISH_RECONNECT_MESSAGE = (
     "The platform refused our access to this account, so the post couldn't be published. Please reconnect it."
 )
 PUBLISH_TEMPORARY_MESSAGE = "The platform was temporarily unavailable. We'll retry shortly."
+PUBLISH_OUTAGE_MESSAGE = "The platform is having trouble. We'll keep trying for a few hours."
 PUBLISH_RATE_LIMIT_MESSAGE = "The platform's rate limit was reached. We'll retry shortly."
 PUBLISH_QUOTA_EXHAUSTED_MESSAGE = "The platform's daily API limit is used up, so the post couldn't be published."
 PUBLISH_REJECTED_MESSAGE = "The platform rejected this post."
