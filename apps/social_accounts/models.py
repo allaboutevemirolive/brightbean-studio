@@ -117,6 +117,10 @@ class SocialAccount(models.Model):
     )
     last_health_check_at = models.DateTimeField(blank=True, null=True)
     last_error = models.TextField(blank=True, default="")
+    # The network's own words for the last failure, and what to do about it.
+    # ``last_error`` is our short summary; these say what it cannot.
+    last_error_reason = models.CharField(max_length=300, blank=True, default="", db_default="")
+    last_error_advice = models.CharField(max_length=300, blank=True, default="", db_default="")
 
     connected_at = models.DateTimeField(auto_now_add=True)
     youtube_authorized_by = models.ForeignKey(

@@ -6,9 +6,10 @@ from unittest.mock import MagicMock, patch
 import pytest
 from django.utils import timezone
 
+from apps.social_accounts.error_messages import ADVICE_BLOCKED
 from apps.social_accounts.models import SocialAccount
-from apps.social_accounts.tasks import check_social_account_health
-from providers.exceptions import QuotaExceededError
+from apps.social_accounts.tasks import check_social_account_health, schedule_all_health_checks
+from providers.exceptions import APIError, QuotaExceededError
 from providers.types import AccountProfile, OAuthTokens
 
 
@@ -528,3 +529,58 @@ class TestWebhookResubscription:
             check_social_account_health.now(str(connected_account.id))
 
         subscribe.assert_not_called()
+
+
+def _account_in_error(workspace, **overrides):
+    values = {
+        "workspace": workspace,
+        "platform": "threads",
+        "account_platform_id": "th-1",
+        "account_name": "Brand",
+        "oauth_access_token": "old-token",
+        "token_expires_at": timezone.now() + timedelta(days=40),
+        "connection_status": SocialAccount.ConnectionStatus.ERROR,
+        "last_error": "Account connection expired. Please reconnect.",
+        "last_error_reason": "The account is suspended.",
+    } | overrides
+    return SocialAccount.objects.create(**values)
+
+
+@pytest.mark.django_db
+class TestRecheckingAccountsInError:
+    @patch("apps.social_accounts.tasks.check_social_account_health")
+    def test_the_scheduler_includes_accounts_in_error(self, mock_check, workspace):
+        errored = _account_in_error(workspace)
+        _account_in_error(workspace, platform="youtube", account_platform_id="yt-1")
+        _account_in_error(
+            workspace, account_platform_id="th-gone", connection_status=SocialAccount.ConnectionStatus.DISCONNECTED
+        )
+
+        schedule_all_health_checks.now()
+
+        assert [call.args[0] for call in mock_check.call_args_list] == [str(errored.id)]
+
+    @patch("providers.get_provider")
+    def test_a_lifted_suspension_clears_itself(self, mock_get_provider, workspace):
+        account = _account_in_error(workspace)
+        mock_get_provider.return_value.get_profile.return_value = _profile()
+
+        check_social_account_health.now(str(account.id))
+
+        account.refresh_from_db()
+        assert account.connection_status == SocialAccount.ConnectionStatus.CONNECTED
+        assert (account.last_error, account.last_error_reason, account.last_error_advice) == ("", "", "")
+
+    @patch("providers.get_provider")
+    def test_the_networks_own_reason_is_recorded(self, mock_get_provider, workspace):
+        account = _account_in_error(workspace)
+        body = {"error": {"type": "OAuthException", "code": 368, "message": "You have been blocked from posting."}}
+        mock_get_provider.return_value.get_profile.side_effect = APIError(
+            "Threads API error 403", status_code=403, raw_response=body
+        )
+
+        check_social_account_health.now(str(account.id))
+
+        account.refresh_from_db()
+        assert account.last_error_reason == "You have been blocked from posting."
+        assert account.last_error_advice == ADVICE_BLOCKED

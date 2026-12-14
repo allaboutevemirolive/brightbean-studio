@@ -7,12 +7,14 @@ need different advice when a health check fails than when a post's first
 comment fails.
 """
 
+import re
 from datetime import UTC, datetime, timedelta
 from typing import NamedTuple
 
 from providers.exceptions import (
     APIError,
     OAuthError,
+    ProviderError,
     PublishError,
     QuotaExceededError,
     RateLimitError,
@@ -244,6 +246,73 @@ def _friendly(exc: Exception, copy: dict[str, str], fallback: str) -> str:
         # degrades to the bare sentence instead of an empty promise.
         text += _quota_reset_phrase(getattr(exc, "resets_at", None))
     return text
+
+
+# Long unbroken runs in a platform message are ids at best and credentials at
+# worst; neither helps the person reading it.
+_TOKENISH = re.compile(r"[A-Za-z0-9_\-]{40,}")
+_MAX_REASON_LENGTH = 300
+
+# Meta codes that describe a restriction on the account itself, which no new
+# grant lifts. 368 is a policy block; 459 and 464 are checkpoints; 2207050 is an
+# Instagram account that is inactive, checkpointed or restricted.
+_META_BLOCK_CODE = 368
+_META_RESTRICTED_SUBCODES = {459, 464, 2207050}
+_RESTRICTION_WORDS = ("checkpoint", "suspend", "restrict", "takedown", "taken down", "disabled", "deactivated")
+
+ADVICE_BLOCKED = (
+    "The network has temporarily blocked this account from posting. Pause what is scheduled for it and read "
+    "the notices in the network's own app. Reconnecting will not lift a block."
+)
+ADVICE_RESTRICTED = (
+    "Open the account in the network's own app or website and finish what it asks, then press Check again. "
+    "Reconnecting will not lift a restriction."
+)
+ADVICE_RECONNECT = "Press Reconnect and allow every permission it asks for."
+ADVICE_WAIT = "Nothing to do. This is checked again automatically."
+
+
+def _error_body(exc: Exception) -> dict:
+    raw = getattr(exc, "raw_response", None)
+    return raw if isinstance(raw, dict) else {}
+
+
+def platform_reason(exc: Exception) -> str:
+    """The network's own sentence about why it refused, or "" if it gave none.
+
+    Only the human-readable message is taken from the response body, never the
+    body itself, so trace ids and type names stay in the logs.
+    """
+    if not isinstance(exc, ProviderError):
+        return ""
+    raw = _error_body(exc)
+    error = raw.get("error")
+    if isinstance(error, dict):
+        candidates = [error.get("error_user_msg"), error.get("message")]
+    else:
+        candidates = [raw.get("error_description"), raw.get("message"), raw.get("detail"), error]
+    for candidate in candidates:
+        if isinstance(candidate, str) and candidate.strip():
+            return _TOKENISH.sub("…", " ".join(candidate.split()))[:_MAX_REASON_LENGTH]
+    return ""
+
+
+def what_to_do(exc: Exception) -> str:
+    """The next step for the person who owns the account."""
+    error = _error_body(exc).get("error")
+    code = error.get("code") if isinstance(error, dict) else None
+    subcode = error.get("error_subcode") if isinstance(error, dict) else None
+    if code == _META_BLOCK_CODE:
+        return ADVICE_BLOCKED
+    reason = platform_reason(exc).lower()
+    if subcode in _META_RESTRICTED_SUBCODES or any(word in reason for word in _RESTRICTION_WORDS):
+        return ADVICE_RESTRICTED
+    kind = _classify(exc)
+    if kind == _RECONNECT:
+        return ADVICE_RECONNECT
+    if kind in (_RATE_LIMITED, _QUOTA_EXHAUSTED, _UNAVAILABLE):
+        return ADVICE_WAIT
+    return ""
 
 
 def friendly_health_check_error(exc: Exception) -> str:

@@ -182,7 +182,12 @@ def _mark_channel_unavailable(account) -> None:
 
     SocialAccount.objects.filter(pk=account.pk, youtube_data_generation=account.youtube_data_generation).exclude(
         connection_status=SocialAccount.ConnectionStatus.DISCONNECTED
-    ).update(connection_status=SocialAccount.ConnectionStatus.ERROR, last_error=CHANNEL_UNAVAILABLE_MESSAGE)
+    ).update(
+        connection_status=SocialAccount.ConnectionStatus.ERROR,
+        last_error=CHANNEL_UNAVAILABLE_MESSAGE,
+        last_error_reason="",
+        last_error_advice="",
+    )
 
 
 def _delete_expired(account, now):

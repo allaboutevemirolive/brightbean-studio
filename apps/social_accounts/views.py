@@ -789,6 +789,35 @@ def reconnect(request, workspace_id, account_id):
 @require_permission("manage_social_accounts")
 @require_POST
 @ratelimit(key="user", rate="10/m", method="POST", block=True)
+def check_account(request, workspace_id, account_id):
+    """Ask the platform again whether the account's token still works.
+
+    An account can be left in error after the cause has gone (a lifted
+    suspension, an ended outage). Reconnecting is the wrong remedy for that and
+    was the only one offered.
+    """
+    from .tasks import check_account_now
+
+    account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    check_account_now(str(account.id))
+    account = SocialAccount.objects.for_workspace(workspace_id).filter(id=account_id).first()
+
+    if request.headers.get("HX-Request"):
+        if account is None:
+            return render(request, "social_accounts/partials/_empty.html")
+        return _render_account_card(request, account, workspace_id)
+
+    if account is not None and account.connection_status == SocialAccount.ConnectionStatus.CONNECTED:
+        messages.success(request, f"{account.display_label} is working again.")
+    elif account is not None:
+        messages.error(request, account.last_error or "The account still isn't working.")
+    return redirect("social_accounts:list", workspace_id=workspace_id)
+
+
+@login_required
+@require_permission("manage_social_accounts")
+@require_POST
+@ratelimit(key="user", rate="10/m", method="POST", block=True)
 def retry_webhooks(request, workspace_id, account_id):
     """Re-run a failed webhook subscription without a new OAuth grant.
 

@@ -29,6 +29,23 @@ def check_social_account_health(account_id: str):
         _check_social_account_health(account_id)
 
 
+def check_account_now(account_id: str) -> None:
+    """Run the health check inline, for the card's "Check again" button."""
+    from apps.analytics.signals import suppress_analytics_backfills
+
+    with suppress_analytics_backfills():
+        _check_social_account_health(account_id)
+
+
+def _note_error(account, message: str, exc: Exception | None = None) -> None:
+    """Set the card's error text together with the network's reason for it."""
+    from .error_messages import platform_reason, what_to_do
+
+    account.last_error = message
+    account.last_error_reason = platform_reason(exc) if exc else ""
+    account.last_error_advice = what_to_do(exc) if exc else ""
+
+
 def _check_social_account_health(account_id: str):
     """Check health of a single social account.
 
@@ -80,12 +97,12 @@ def _check_social_account_health(account_id: str):
     if (account.is_token_expiring_soon or needs_expiry_bootstrap) and account.oauth_refresh_token:
         try:
             account.refresh_oauth_token(provider, enqueue_backfill=False)
-            account.last_error = ""
+            _note_error(account, "")
             logger.info("Health check: refreshed token for %s", account)
         except Exception as e:
             logger.warning("Health check: token refresh failed for %s: %s", account, e)
             account.connection_status = SocialAccount.ConnectionStatus.TOKEN_EXPIRING
-            account.last_error = friendly_health_check_error(e)
+            _note_error(account, friendly_health_check_error(e), e)
 
     # A block already recorded means the platform has told us it will refuse
     # until the window rolls over. Probing anyway spends a unit from the very
@@ -116,7 +133,7 @@ def _check_social_account_health(account_id: str):
         # CONNECTED account for the whole outage while its inbox, analytics and
         # publishing all silently did nothing — the opposite of what recording
         # the block was for.
-        account.last_error = quota_blocked_message(account.platform, blocked_until)
+        _note_error(account, quota_blocked_message(account.platform, blocked_until))
     else:
         # Validate token by fetching profile
         try:
@@ -134,7 +151,7 @@ def _check_social_account_health(account_id: str):
                 account.account_handle = profile.handle
             if account.connection_status != SocialAccount.ConnectionStatus.TOKEN_EXPIRING:
                 account.connection_status = SocialAccount.ConnectionStatus.CONNECTED
-            account.last_error = ""
+            _note_error(account, "")
         except QuotaExceededError as e:
             # YouTube reports a spent daily quota as a 403. It says nothing about
             # the OAuth grant, so do not turn a recoverable platform budget window
@@ -151,11 +168,11 @@ def _check_social_account_health(account_id: str):
                 SocialAccount.ConnectionStatus.ERROR,
             ):
                 account.connection_status = SocialAccount.ConnectionStatus.CONNECTED
-            account.last_error = friendly_health_check_error(e)
+            _note_error(account, friendly_health_check_error(e), e)
         except Exception as e:
             logger.warning("Health check: profile fetch failed for %s: %s", account, e)
             account.connection_status = SocialAccount.ConnectionStatus.ERROR
-            account.last_error = friendly_health_check_error(e)
+            _note_error(account, friendly_health_check_error(e), e)
 
     account.last_health_check_at = timezone.now()
     fields = [
@@ -165,6 +182,8 @@ def _check_social_account_health(account_id: str):
         "account_handle",
         "connection_status",
         "last_error",
+        "last_error_reason",
+        "last_error_advice",
         "last_health_check_at",
         "updated_at",
     ]
@@ -184,14 +203,23 @@ def _check_social_account_health(account_id: str):
 
 @background(schedule=0)
 def schedule_all_health_checks():
-    """Enqueue individual health checks for all active accounts."""
+    """Enqueue individual health checks for all accounts that may still work."""
+    from django.db.models import Q
+
     from .models import SocialAccount
 
+    # Accounts in error are rechecked too: a platform can lift a suspension or
+    # end an outage and leave the old token working, and nothing else would
+    # notice. YouTube is left to its own compliance sweep, which also decides
+    # when data for a revoked grant has to be deleted.
     accounts = SocialAccount.objects.filter(
-        connection_status__in=[
-            SocialAccount.ConnectionStatus.CONNECTED,
-            SocialAccount.ConnectionStatus.TOKEN_EXPIRING,
-        ]
+        Q(
+            connection_status__in=[
+                SocialAccount.ConnectionStatus.CONNECTED,
+                SocialAccount.ConnectionStatus.TOKEN_EXPIRING,
+            ]
+        )
+        | (Q(connection_status=SocialAccount.ConnectionStatus.ERROR) & ~Q(platform="youtube"))
     ).values_list("id", flat=True)
 
     count = 0
