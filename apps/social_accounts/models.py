@@ -235,6 +235,7 @@ class SocialAccount(models.Model):
             for scope in self.missing_scopes
             if self.platform != "instagram" or scope != "instagram_manage_insights"
             if scope != "instagram_manage_messages" or not self.instagram_dm_permission_request_disabled
+            if scope != "pages_messaging" or settings.PLATFORM_FACEBOOK_MESSENGER_ENABLED
         ]
 
     @property

@@ -502,6 +502,9 @@ if SENTRY_DSN:
 
 # Platform credentials env vars (cloud version)
 PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = env.bool("PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED", default=True)
+# Off for publish-only setups: the Facebook connect then doesn't ask for
+# pages_messaging, so the Meta app needs no Messenger use case.
+PLATFORM_FACEBOOK_MESSENGER_ENABLED = env.bool("PLATFORM_FACEBOOK_MESSENGER_ENABLED", default=True)
 _META_CREDENTIALS = {
     "app_id": env("PLATFORM_FACEBOOK_APP_ID", default=""),
     "app_secret": env("PLATFORM_FACEBOOK_APP_SECRET", default=""),

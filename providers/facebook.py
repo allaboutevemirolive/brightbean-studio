@@ -12,6 +12,7 @@ from .meta_accounts import fetch_me_accounts, page_can_publish
 from .meta_comments import parse_graph_time
 from .meta_insights import fetch_insights_safe, parse_insights_response
 from .meta_messaging import (
+    enabled,
     build_send_payload,
     dm_extra,
     merge_page_message_subscription,
@@ -156,6 +157,22 @@ class FacebookProvider(SocialProvider):
         return scopes
 
     @property
+    def dm_oauth_scopes_enabled(self) -> bool:
+        return enabled(self.credentials.get("dm_oauth_scopes_enabled", True))
+
+    @property
+    def oauth_scopes(self) -> list[str]:
+        """Ask for Messenger unless the deployment only publishes.
+
+        ``required_scopes`` stays complete, as for Instagram: what an account can
+        do depends on its token, not on what this deployment asks for now.
+        """
+        return [s for s in self.required_scopes if s != "pages_messaging" or self.dm_oauth_scopes_enabled]
+
+    def _messenger_unavailable(self) -> bool:
+        return not self.dm_oauth_scopes_enabled and "pages_messaging" in self.credentials.get("missing_scopes", [])
+
+    @property
     def analytics_only_scopes(self) -> list[str]:
         # ``read_insights`` is required for page/post insights. Only requested
         # in OAuth when this platform's analytics is enabled.
@@ -179,7 +196,7 @@ class FacebookProvider(SocialProvider):
             client_id=self.credentials["client_id"],
             redirect_uri=redirect_uri,
             state=state,
-            scopes=self.required_scopes,
+            scopes=self.oauth_scopes,
             config_id=str(self.credentials.get("config_id") or "").strip(),
         )
         return f"{OAUTH_URL}?{urlencode(params)}"
@@ -860,7 +877,10 @@ class FacebookProvider(SocialProvider):
         messages: list[InboxMessage] = []
         failures: list[Exception] = []
 
-        for label, fetch in (("DM", self._fetch_direct_messages), ("comment", self._fetch_post_comments)):
+        fetches = [("comment", self._fetch_post_comments)]
+        if not self._messenger_unavailable():
+            fetches.insert(0, ("DM", self._fetch_direct_messages))
+        for label, fetch in fetches:
             try:
                 messages.extend(fetch(access_token, since))
             except Exception as exc:
@@ -1125,6 +1145,7 @@ class FacebookProvider(SocialProvider):
 
     def subscribe_webhooks(self, access_token: str, account_id: str) -> bool:
         """Subscribe this app to the Page's feed, mention and message webhooks."""
+        fields = [f for f in FACEBOOK_WEBHOOK_FIELDS if f != "messages" or not self._messenger_unavailable()]
         if self.credentials.get("client_id"):
             return merge_page_message_subscription(
                 self._request,
@@ -1132,13 +1153,13 @@ class FacebookProvider(SocialProvider):
                 page_id=account_id,
                 access_token=access_token,
                 app_id=self.credentials["client_id"],
-                required_fields=FACEBOOK_WEBHOOK_FIELDS,
+                required_fields=fields,
             )
         resp = self._request(
             "POST",
             f"{BASE_URL}/{account_id}/subscribed_apps",
             access_token=access_token,
-            params={"subscribed_fields": ",".join(FACEBOOK_WEBHOOK_FIELDS)},
+            params={"subscribed_fields": ",".join(fields)},
         )
         return bool(resp.json().get("success"))
 

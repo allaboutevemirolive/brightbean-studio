@@ -142,6 +142,8 @@ def resolve_platform_credentials(platform, org_id):
         # This deployment switch applies to every OAuth entry point, including
         # org-owned apps. Stored credentials cannot override an operator's opt-out.
         credentials["dm_oauth_scopes_enabled"] = settings.PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED
+    if platform == "facebook" and credentials and not settings.PLATFORM_FACEBOOK_MESSENGER_ENABLED:
+        credentials["dm_oauth_scopes_enabled"] = False
     return credentials
 
 

@@ -1521,3 +1521,16 @@ def test_find_own_comment_falls_back_to_the_raw_id_like_publish_does():
 
     assert provider.find_own_comment("page-token", "video-1", "More detail") == "c-ours"
     assert provider._request.call_count == 2
+
+
+def test_a_publish_only_setup_does_not_ask_for_messenger():
+    from providers.facebook import FacebookProvider
+
+    creds = {"client_id": "1", "client_secret": "s"}
+    asked = FacebookProvider(creds).get_auth_url("https://x.test/cb", "state")
+    publish_only = FacebookProvider(creds | {"dm_oauth_scopes_enabled": False})
+
+    assert "pages_messaging" in asked
+    assert "pages_messaging" not in publish_only.get_auth_url("https://x.test/cb", "state")
+    # Still listed as a capability, so a token that lacks it is noticed.
+    assert "pages_messaging" in publish_only.required_scopes
