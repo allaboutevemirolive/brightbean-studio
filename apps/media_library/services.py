@@ -332,7 +332,10 @@ def delete_asset(asset):
     if referencing_posts:
         raise ProtectedAssetError(referencing_posts)
 
+    from .renditions import delete_renditions
+
     # Delete the file and thumbnail from storage
+    delete_renditions(asset)
     if asset.file:
         asset.file.delete(save=False)
     if asset.thumbnail:

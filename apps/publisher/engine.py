@@ -30,12 +30,15 @@ from django.db import transaction
 from django.db.models import F
 from django.db.models.functions import Coalesce
 from django.utils import timezone
+from PIL import UnidentifiedImageError
 
 from apps.common.db import in_worker_thread, release_idle_connection
 from apps.common.worker import SHUTDOWN_REQUESTED
 from apps.composer.models import PlatformPost
 from apps.composer.services import publish_blocker, usable_media_types
 from apps.credentials.models import resolve_platform_credentials
+from apps.media_library.renditions import jpeg_url, needs_jpeg
+from apps.media_library.services import ImageTooLargeError
 from apps.media_library.storage import download_to_path
 from apps.social_accounts.error_messages import (
     FIRST_COMMENT_GENERIC_MESSAGE,
@@ -121,6 +124,21 @@ def _resolve_publish_credentials(account):
 
 
 MAX_RETRIES = 3
+
+# Meta documents JPEG, and only JPEG, for Instagram photos.
+JPEG_ONLY_PLATFORMS = ("instagram", "instagram_login")
+
+
+def _jpeg_copy_url(asset, account) -> str:
+    """``jpeg_url`` with an unreadable image reported as the permanent failure it is."""
+    try:
+        return jpeg_url(asset)
+    except (ImageTooLargeError, UnidentifiedImageError) as exc:
+        raise PublishError(
+            "Instagram needs a JPEG and this image could not be converted. Upload it as a JPEG.",
+            platform=account.get_platform_display(),
+            retryable=False,
+        ) from exc
 
 # States that legitimately explain a lost race in ``_fail_permanently``: the row
 # was settled by someone else, or put back for another attempt. Anything outside
@@ -797,7 +815,10 @@ class PublishEngine:
                     primary_video_duration = asset.duration or None
 
                 # Collect the public/presigned URL for this asset
-                url = asset.file.url
+                if platform in JPEG_ONLY_PLATFORMS and needs_jpeg(asset):
+                    url = _jpeg_copy_url(asset, account)
+                else:
+                    url = asset.file.url
                 if url.startswith("/"):
                     # Local storage: make absolute using APP_URL
                     url = f"{app_url}{url}"
