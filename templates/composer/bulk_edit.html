@@ -1,0 +1,80 @@
+{% extends "base.html" %}
+
+{% block title %}Bulk edit - {{ workspace.name }} - Brightbean{% endblock %}
+{% block page_title %}Bulk edit{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl space-y-5">
+    <div>
+        <h2 class="text-lg font-semibold text-stone-900">Bulk edit</h2>
+        <p class="text-sm text-stone-500 mt-0.5">Change the times and captions of many upcoming posts. Nothing changes until you confirm the preview. Times are in {{ workspace.effective_timezone }}.</p>
+    </div>
+
+    {% if plan %}
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+        <h3 class="text-sm font-semibold text-stone-900">Preview: {{ plan.changes|length }} post{{ plan.changes|length|pluralize }} would change</h3>
+        {% if plan.errors %}
+        <div class="mt-3 rounded-lg border border-red-200 bg-red-50 px-3 py-2">
+            <p class="text-xs font-semibold text-red-800">Fix these and upload again. Nothing has been changed.</p>
+            <ul class="mt-1 list-disc pl-4 text-xs text-red-700">{% for error in plan.errors %}<li>{{ error }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+        {% if plan.warnings %}
+        <div class="mt-3 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+            <p class="text-xs font-semibold text-amber-800">This could get an account flagged</p>
+            <ul class="mt-1 list-disc pl-4 text-xs text-amber-800">{% for warning in plan.warnings %}<li>{{ warning }}</li>{% endfor %}</ul>
+        </div>
+        {% endif %}
+        {% if plan.changes %}
+        <ul class="mt-3 divide-y divide-stone-100 text-sm max-h-96 overflow-y-auto">
+            {% for change in plan.changes %}
+            <li class="py-2">
+                <p class="text-stone-700 truncate">{{ change.row.effective_caption|default:"(no caption)" }}</p>
+                <p class="text-xs text-stone-400">{{ change.row.social_account.display_label }} &middot; {{ change.notes|join:" · " }}</p>
+                {% if change.caption %}<p class="text-xs text-emerald-700 whitespace-pre-wrap">{{ change.caption }}</p>{% endif %}
+            </li>
+            {% endfor %}
+        </ul>
+        {% endif %}
+        {% if plan.changes and not plan.errors %}
+        <form method="post" action="{% url 'composer:bulk_edit_apply' workspace_id=workspace.id %}" class="mt-4">
+            {% csrf_token %}
+            <button type="submit" class="btn-brand text-sm py-2 px-5" style="width: auto;">Apply {{ plan.changes|length }} change{{ plan.changes|length|pluralize }}</button>
+        </form>
+        {% elif not plan.errors %}
+        <p class="mt-3 text-sm text-stone-500">The file matches what is already there.</p>
+        {% endif %}
+    </div>
+    {% endif %}
+
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+        <h3 class="text-sm font-semibold text-stone-900">1. Download</h3>
+        <form method="get" action="{% url 'composer:bulk_edit_download' workspace_id=workspace.id %}" class="mt-3 flex flex-wrap items-end gap-3">
+            <label class="text-xs font-semibold text-stone-500">From<input type="date" name="since" value="{{ today|date:'Y-m-d' }}" class="form-datetime block mt-1"></label>
+            <label class="text-xs font-semibold text-stone-500">To<input type="date" name="until" value="{{ fortnight|date:'Y-m-d' }}" class="form-datetime block mt-1"></label>
+            <button type="submit" class="btn-outline" style="padding: 8px 14px; width: auto;">Download CSV</button>
+        </form>
+    </div>
+
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+        <h3 class="text-sm font-semibold text-stone-900">2. Edit and upload</h3>
+        <p class="text-xs text-stone-500 mt-1">Change <code>date</code>, <code>time</code> or <code>caption</code>. In <code>action</code> write <code>draft</code> to unschedule a post or <code>delete</code> to remove it. Leave <code>id</code> alone.</p>
+        <form method="post" enctype="multipart/form-data" action="{% url 'composer:bulk_edit' workspace_id=workspace.id %}" class="mt-3 flex flex-wrap items-center gap-3">
+            {% csrf_token %}
+            <input type="file" name="csv_file" accept=".csv" required class="text-sm">
+            <button type="submit" class="btn-brand text-sm py-2 px-5" style="width: auto;">Preview changes</button>
+        </form>
+    </div>
+
+    <div class="bg-white border border-stone-200 rounded-xl p-5">
+        <h3 class="text-sm font-semibold text-stone-900">Move a whole day</h3>
+        <p class="text-xs text-stone-500 mt-1">Every post scheduled on one day moves to another, keeping its time.</p>
+        <form method="post" action="{% url 'composer:bulk_edit' workspace_id=workspace.id %}" class="mt-3 flex flex-wrap items-end gap-3">
+            {% csrf_token %}
+            <label class="text-xs font-semibold text-stone-500">Move<input type="date" name="source" required class="form-datetime block mt-1"></label>
+            <label class="text-xs font-semibold text-stone-500">To<input type="date" name="target" required class="form-datetime block mt-1"></label>
+            <button type="submit" class="btn-outline" style="padding: 8px 14px; width: auto;">Preview the move</button>
+        </form>
+    </div>
+</div>
+{% endblock %}

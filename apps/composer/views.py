@@ -6,7 +6,7 @@ import json
 import logging
 import re
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from urllib.parse import urljoin
 
 import httpx
@@ -33,13 +33,14 @@ from apps.common.validators import (
 )
 from apps.media_library.models import MediaAsset
 from apps.media_library.validators import ALLOWED_MIME_TYPES, get_accepted_file_types, sniff_mime
-from apps.members.decorators import membership_permissions, require_permission, require_post_edit
+from apps.members.decorators import can_edit_post, membership_permissions, require_permission, require_post_edit
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import SocialAccount
 from apps.workspaces.models import Workspace
 from providers import is_video_only, requires_media
 from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
+from . import bulk_edit
 from .forms import ContentCategoryForm, PostForm
 from .models import (
     ContentCategory,
@@ -2774,6 +2775,84 @@ def post_delete(request, workspace_id, post_id):
         status=204,
         headers={"HX-Trigger": "postChanged"},
     )
+
+
+def _iso_date(value, default=None):
+    try:
+        return datetime.strptime(value or "", "%Y-%m-%d").date()
+    except ValueError:
+        return default
+
+
+@login_required
+@require_permission("publish_directly")
+def bulk_edit_page(request, workspace_id):
+    """Upload an edited CSV (or ask to move a day) and preview what would change."""
+    workspace = _get_workspace(request, workspace_id)
+    planned = None
+    if request.method == "POST":
+        upload = request.FILES.get("csv_file")
+        try:
+            if upload is not None:
+                if upload.size > MAX_CSV_UPLOAD_BYTES:
+                    raise ValueError("CSV file too large (max 5 MB).")
+                rows = bulk_edit.read_csv(upload.read().decode("utf-8-sig"))
+            else:
+                source = _iso_date(request.POST.get("source"))
+                target = _iso_date(request.POST.get("target"))
+                if not source or not target:
+                    raise ValueError("Pick both days.")
+                rows = bulk_edit.shifted_day_rows(workspace, source=source, target=target)
+                if not rows:
+                    raise ValueError("Nothing is scheduled on that day.")
+        except UnicodeDecodeError:
+            messages.error(request, "Save the file as CSV in UTF-8.")
+        except ValueError as exc:
+            messages.error(request, str(exc))
+        else:
+            planned = bulk_edit.plan(workspace, rows, may_edit=lambda post: can_edit_post(request, post))
+            request.session[f"bulk_edit_{workspace.id}"] = rows
+
+    today = timezone.localdate()
+    return render(
+        request,
+        "composer/bulk_edit.html",
+        {"workspace": workspace, "plan": planned, "today": today, "fortnight": today + timedelta(days=13)},
+    )
+
+
+@login_required
+@require_permission("publish_directly")
+@require_GET
+def bulk_edit_download(request, workspace_id):
+    workspace = _get_workspace(request, workspace_id)
+    today = timezone.localdate()
+    since = _iso_date(request.GET.get("since"), today)
+    until = _iso_date(request.GET.get("until"), since + timedelta(days=13))
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    response["Content-Disposition"] = f'attachment; filename="upcoming-{since}-to-{until}.csv"'
+    bulk_edit.write_csv(response, workspace, bulk_edit.editable_rows(workspace, since=since, until=until))
+    return response
+
+
+@login_required
+@require_permission("publish_directly")
+@require_POST
+def bulk_edit_apply(request, workspace_id):
+    workspace = _get_workspace(request, workspace_id)
+    rows = request.session.pop(f"bulk_edit_{workspace.id}", None)
+    if rows is None:
+        messages.error(request, "That preview has expired. Upload the file again.")
+    else:
+        try:
+            count = bulk_edit.apply(
+                workspace, rows, may_edit=lambda post: can_edit_post(request, post), user=request.user
+            )
+        except ValueError as exc:
+            messages.error(request, f"Nothing was changed. {exc}")
+        else:
+            messages.success(request, f"Changed {count} post{'' if count == 1 else 's'}.")
+    return redirect("composer:bulk_edit", workspace_id=workspace.id)
 
 
 def _can_touch_trash(request, item) -> bool:
