@@ -9,7 +9,7 @@ from django.utils import timezone
 
 from apps.composer.models import PlatformPost, Post
 from apps.publisher.engine import MAX_RETRIES, OUTAGE_RETRY_BACKOFF, PublishEngine
-from apps.social_accounts.error_messages import PUBLISH_OUTAGE_MESSAGE
+from apps.social_accounts.error_messages import PUBLISH_OUTAGE_MESSAGE, RESTRICTED_MESSAGE, is_restriction
 from apps.social_accounts.models import SocialAccount
 from apps.workspaces.models import Workspace
 from providers.exceptions import APIError
@@ -119,3 +119,31 @@ def test_matching_ignores_rewrapping_and_older_posts():
     assert match_recent_post(posts, text="Lunch is ready", since=since) == "new"
     assert match_recent_post(posts, text="Dinner", since=since) is None
     assert match_recent_post(posts, text="   ", since=since) is None
+
+
+@pytest.mark.django_db
+def test_a_blocked_account_is_not_retried_or_told_to_reconnect(workspace):
+    row = _row(workspace, retry_count=0)
+    body = {"error": {"code": 368, "message": "You have been temporarily blocked from posting."}}
+
+    _attempt(row, error=APIError("Threads API error 400", status_code=400, raw_response=body))
+
+    assert (row.status, row.retry_count) == ("failed", 0)
+    assert row.publish_error == RESTRICTED_MESSAGE
+    assert row.publish_error_reason == "You have been temporarily blocked from posting."
+
+
+@pytest.mark.parametrize(
+    ("message", "restricted"),
+    [
+        ("Your account has been temporarily restricted", True),
+        ("User is in a checkpoint", True),
+        ("AccountTakedown: account has been suspended", True),
+        ("Comments are disabled for this post", False),
+        ("This endpoint is restricted", False),
+    ],
+)
+def test_which_reasons_count_as_a_restriction(message, restricted):
+    exc = APIError("x", status_code=400, raw_response={"error": {"message": message}})
+
+    assert is_restriction(exc) is restricted

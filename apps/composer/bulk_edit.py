@@ -9,6 +9,7 @@ import csv
 import zoneinfo
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from typing import cast
 
 from django.db import transaction
 from django.db.models.functions import Coalesce
@@ -228,7 +229,8 @@ def _limit_warnings(workspace, changes: list[Change]) -> list[str]:
     touched = [c.row.pk for c in changes]
     counts: dict = {}
     for change in moved:
-        key = (change.row.social_account, change.when.astimezone(zone).date())
+        when = cast(datetime, change.when)  # ``moved`` holds only timed changes
+        key = (change.row.social_account, when.astimezone(zone).date())
         counts[key] = counts.get(key, 0) + 1
 
     warnings = []

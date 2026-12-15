@@ -54,6 +54,7 @@ from apps.social_accounts.error_messages import (
     friendly_first_comment_error,
     friendly_publish_error,
     is_credential_rejection,
+    is_restriction,
     platform_reason,
 )
 from providers import PROVIDER_REGISTRY, VIDEO_POST_TYPES, get_provider
@@ -736,7 +737,9 @@ class PublishEngine:
             reason = platform_reason(e)
             if platform_post.thread_parts and platform_post.thread_progress:
                 user_message = f"{_thread_position(platform_post)} {user_message}"
-            if getattr(e, "retryable", True) and not _refused_a_live_token(platform_post.social_account, e):
+            # Retrying into a block is how a temporary one becomes a longer one.
+            may_retry = getattr(e, "retryable", True) and not is_restriction(e)
+            if may_retry and not _refused_a_live_token(platform_post.social_account, e):
                 self._schedule_retry(
                     platform_post,
                     error_msg,

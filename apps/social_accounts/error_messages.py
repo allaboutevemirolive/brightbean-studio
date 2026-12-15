@@ -85,6 +85,10 @@ PUBLISH_UNCONFIRMED_MESSAGE = (
     "Check the account before publishing again — it may already be live."
 )
 
+# The platform has acted against the account itself, so "reconnect" would be the
+# wrong advice: the token is usually fine and a new one changes nothing.
+RESTRICTED_MESSAGE = "The network has restricted this account."
+
 # A failed webhook subscription costs real-time delivery, not delivery itself:
 # the inbox still polls comments every few minutes. The copy says so, so nobody
 # reads a missing subscription as a broken inbox.
@@ -259,7 +263,10 @@ _MAX_REASON_LENGTH = 300
 # Instagram account that is inactive, checkpointed or restricted.
 _META_BLOCK_CODE = 368
 _META_RESTRICTED_SUBCODES = {459, 464, 2207050}
-_RESTRICTION_WORDS = ("checkpoint", "suspend", "restrict", "takedown", "taken down", "disabled", "deactivated")
+# The first set can only be about an account; the second also describes features
+# ("comments are disabled"), so those need the word "account" beside them.
+_RESTRICTION_WORDS = ("checkpoint", "suspend", "takedown", "taken down")
+_ACCOUNT_RESTRICTION_WORDS = ("restrict", "disabled", "deactivated")
 
 ADVICE_BLOCKED = (
     "The network has temporarily blocked this account from posting. Pause what is scheduled for it and read "
@@ -298,15 +305,29 @@ def platform_reason(exc: Exception) -> str:
     return ""
 
 
+def _meta_codes(exc: Exception) -> tuple:
+    error = _error_body(exc).get("error")
+    if not isinstance(error, dict):
+        return None, None
+    return error.get("code"), error.get("error_subcode")
+
+
+def is_restriction(exc: Exception) -> bool:
+    """Whether the platform has blocked or restricted the account itself."""
+    code, subcode = _meta_codes(exc)
+    if code == _META_BLOCK_CODE or subcode in _META_RESTRICTED_SUBCODES:
+        return True
+    reason = platform_reason(exc).lower()
+    if any(word in reason for word in _RESTRICTION_WORDS):
+        return True
+    return "account" in reason and any(word in reason for word in _ACCOUNT_RESTRICTION_WORDS)
+
+
 def what_to_do(exc: Exception) -> str:
     """The next step for the person who owns the account."""
-    error = _error_body(exc).get("error")
-    code = error.get("code") if isinstance(error, dict) else None
-    subcode = error.get("error_subcode") if isinstance(error, dict) else None
-    if code == _META_BLOCK_CODE:
+    if _meta_codes(exc)[0] == _META_BLOCK_CODE:
         return ADVICE_BLOCKED
-    reason = platform_reason(exc).lower()
-    if subcode in _META_RESTRICTED_SUBCODES or any(word in reason for word in _RESTRICTION_WORDS):
+    if is_restriction(exc):
         return ADVICE_RESTRICTED
     kind = _classify(exc)
     if kind == _RECONNECT:
@@ -318,6 +339,8 @@ def what_to_do(exc: Exception) -> str:
 
 def friendly_health_check_error(exc: Exception) -> str:
     """Map a provider exception to a short, user-facing message."""
+    if is_restriction(exc):
+        return RESTRICTED_MESSAGE
     return _friendly(
         exc,
         {
@@ -427,6 +450,8 @@ def friendly_publish_error(exc: Exception) -> str:
     The raw text is not lost: every publish failure writes a PublishLog row
     carrying ``error_message`` before the post is marked failed.
     """
+    if is_restriction(exc):
+        return RESTRICTED_MESSAGE
     return _friendly(
         exc,
         {
