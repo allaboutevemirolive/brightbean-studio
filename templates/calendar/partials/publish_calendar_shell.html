@@ -3,7 +3,7 @@ Calendar mode shell for the Publish page.
 Toolbar: nav arrows + period + Today | view switcher + filters. Timezone sits by the legend.
 {% endcomment %}
 
-<div class="flex-1 flex flex-col min-h-0 -mx-3 sm:-mx-4 lg:-mx-6"
+<div class="flex-1 flex flex-col min-h-0 -mx-3 sm:-mx-4"
      x-data="{ ...calendarApp({{ selected_channels|json_attr }}, {{ active_filters.statuses|json_attr }}, {{ status_values|json_attr }}), showEventForm: false, viewOpen: false }"
      @calendar-refresh.window="htmx.trigger('#calendar-content', 'refresh')"
      data-keeps-channels
@@ -13,7 +13,7 @@ Toolbar: nav arrows + period + Today | view switcher + filters. Timezone sits by
      hx-swap="innerHTML">
 
     <!-- Toolbar -->
-    <div class="bg-white border-b border-stone-200 px-3 sm:px-4 lg:px-6 pb-2 flex flex-wrap items-center gap-2 sm:gap-3">
+    <div class="bg-white border-b border-stone-200 px-3 sm:px-4 pb-2 flex flex-wrap items-center gap-2 sm:gap-3">
 
         <!-- Left: Navigation arrows + period label + Today + View dropdown -->
         <div class="flex items-center gap-2">
