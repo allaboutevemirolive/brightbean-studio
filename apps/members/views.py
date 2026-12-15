@@ -249,7 +249,7 @@ def accept_invite(request, token):
 
         # Redirect to first assigned workspace or home
         if request.user.last_workspace_id:
-            return redirect("calendar:calendar", workspace_id=request.user.last_workspace_id)
+            return redirect("home:home", workspace_id=request.user.last_workspace_id)
         return redirect("/")
 
     # GET - store token in session for signup flow

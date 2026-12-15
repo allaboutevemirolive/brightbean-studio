@@ -319,3 +319,24 @@ class SnapshotTests(HomeTestCase):
             self.client.get(self.url)
             self.client.get(self.url)
         self.assertEqual(row.call_count, 1)
+
+
+class LandingTests(HomeTestCase):
+    def test_the_root_page_lands_on_home_in_the_last_workspace(self):
+        self.user.last_workspace_id = self.ws.id
+        self.user.save(update_fields=["last_workspace_id"])
+        resp = self.client.get(reverse("dashboard"))
+        self.assertRedirects(resp, self.url, fetch_redirect_response=False)
+
+    def test_without_a_remembered_workspace_it_picks_one_and_lands_on_home(self):
+        self.user.last_workspace_id = None
+        self.user.save(update_fields=["last_workspace_id"])
+        resp = self.client.get(reverse("dashboard"))
+        self.user.refresh_from_db()
+        # Any workspace the user belongs to will do; it is remembered for next time.
+        self.assertIsNotNone(self.user.last_workspace_id)
+        self.assertRedirects(
+            resp,
+            reverse("home:home", kwargs={"workspace_id": self.user.last_workspace_id}),
+            fetch_redirect_response=False,
+        )

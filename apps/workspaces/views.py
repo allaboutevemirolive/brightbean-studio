@@ -47,7 +47,7 @@ def workspace_create(request):
     request.user.last_workspace_id = workspace.id
     request.user.save(update_fields=["last_workspace_id"])
 
-    return redirect("calendar:calendar", workspace_id=workspace.id)
+    return redirect("home:home", workspace_id=workspace.id)
 
 
 @login_required
