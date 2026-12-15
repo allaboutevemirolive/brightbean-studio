@@ -359,6 +359,12 @@ class PostResponse(Schema):
         )
 
 
+class PostListResponse(Schema):
+    posts: list[PostResponse]
+    limit: int
+    next_cursor: str | None = None
+
+
 # ---------------------------------------------------------------------------
 # /media — write + read
 # ---------------------------------------------------------------------------

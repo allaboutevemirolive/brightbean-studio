@@ -25,6 +25,7 @@ from ninja.errors import HttpError
 from apps.analytics.api_builders import build_account_analytics, build_post_analytics
 from apps.api.limits import check_platform_quota
 from apps.api.pagination import decode_offset_cursor, encode_offset_cursor
+from apps.api.posts import PostChangeError, delete_post, update_post, visible_posts
 from apps.api.schemas import PostResponse
 from apps.composer.models import PlatformPost, Post
 from apps.composer.services import create_post, transition_platform_post
@@ -138,29 +139,6 @@ def _serialize_post(post: Post, context: dict[str, Any]) -> dict:
     )
 
 
-def _visible_posts_qs(api_key):
-    """Posts this API key may see, as a queryset.
-
-    Same rule as REST's ``_get_workspace_post``: in the key's workspace,
-    with at least one platform target, and *every* target allowlisted — so a
-    partial-scope key never learns about siblings. Expressed in SQL (rather
-    than filtering child rows in Python) so callers can order, filter and
-    paginate on it without scanning rows they may not see.
-    """
-    allowed = [sa.id for sa in api_key.social_accounts.all()]
-    # A key can end up with an empty allowlist at runtime (its last account was
-    # disconnected/deleted). Short-circuit rather than leaning on Django folding
-    # ``__in=[]`` inside an ``exclude`` into a no-op: fail closed explicitly.
-    if not allowed:
-        return Post.objects.none()
-    children = PlatformPost.objects.filter(post_id=OuterRef("pk"))
-    return (
-        Post.objects.filter(workspace_id=api_key.workspace_id)
-        .filter(Exists(children))
-        .exclude(Exists(children.exclude(social_account_id__in=allowed)))
-    )
-
-
 def _get_post_for_key(api_key, post_id_str: str) -> Post:
     """Allowlist-respecting Post fetch shared by ``get_post`` / ``cancel_post``.
 
@@ -169,7 +147,7 @@ def _get_post_for_key(api_key, post_id_str: str) -> Post:
     """
     post_id = _parse_uuid(post_id_str, "post_id")
     try:
-        return _visible_posts_qs(api_key).prefetch_related("platform_posts__social_account").get(id=post_id)
+        return visible_posts(api_key).prefetch_related("platform_posts__social_account").get(id=post_id)
     except Post.DoesNotExist as exc:
         raise JsonRpcError(INVALID_PARAMS, "Post not found") from exc
 
@@ -463,7 +441,7 @@ def _list_posts(args: dict, context: dict[str, Any]) -> dict:
     # The allowlist lives in the queryset (see ``_visible_posts_qs``), so paging
     # is over posts this key can actually see — no scan cap, nothing silently
     # dropped. ``id`` tiebreaks ``-created_at`` to keep offsets stable.
-    qs = _visible_posts_qs(api_key).prefetch_related("platform_posts__social_account")
+    qs = visible_posts(api_key).prefetch_related("platform_posts__social_account")
     if status:
         qs = qs.filter(Exists(PlatformPost.objects.filter(post_id=OuterRef("pk"), status=status)))
     qs = qs.order_by("-created_at", "id")
@@ -515,6 +493,99 @@ register_tool(
         },
         handler=_list_posts,
         read_only=True,
+    )
+)
+
+
+# ---------------------------------------------------------------------------
+# Tools: edit_post, delete_post
+# ---------------------------------------------------------------------------
+
+
+def _edit_post(args: dict, context: dict[str, Any]) -> dict:
+    _require_perm(context, "create_posts")
+    if "post_id" not in args:
+        raise JsonRpcError(INVALID_PARAMS, "post_id is required")
+    api_key = context["api_key"]
+    post = _get_post_for_key(api_key, args["post_id"])
+
+    text = {}
+    for name in ("caption", "title", "first_comment"):
+        if args.get(name) is not None:
+            if not isinstance(args[name], str) or len(args[name]) > 10_000:
+                raise JsonRpcError(INVALID_PARAMS, f"{name} must be a string of at most 10000 characters")
+            text[name] = args[name]
+    scheduled_at = None
+    if args.get("scheduled_at") is not None:
+        scheduled_at = _parse_iso_datetime(args["scheduled_at"], "scheduled_at")
+        # Moving a scheduled post decides when it publishes.
+        if any(pp.status == "scheduled" for pp in post.platform_posts.all()):
+            _require_perm(context, "publish_directly")
+    if not text and scheduled_at is None:
+        raise JsonRpcError(INVALID_PARAMS, "Nothing to change")
+
+    try:
+        update_post(post, scheduled_at=scheduled_at, **text)
+    except PostChangeError as exc:
+        raise JsonRpcError(INVALID_PARAMS, str(exc)) from exc
+    post.refresh_from_db()
+    return _wrap_text(_serialize_post(post, context))
+
+
+register_tool(
+    Tool(
+        name="edit_post",
+        description=(
+            "Change the caption, title, first comment or scheduled time of a post that hasn't gone out. "
+            "Omitted fields stay as they are. scheduled_at re-times channels that are already scheduled "
+            "(needs publish_directly); it doesn't schedule drafts, use schedule_draft for that. A channel "
+            "with its own caption override keeps the override."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {
+                "post_id": {"type": "string", "format": "uuid"},
+                "caption": {"type": "string"},
+                "title": {"type": "string"},
+                "first_comment": {"type": "string"},
+                "scheduled_at": {"type": "string", "format": "date-time"},
+            },
+            "required": ["post_id"],
+            "additionalProperties": False,
+        },
+        handler=_edit_post,
+    )
+)
+
+
+def _delete_post(args: dict, context: dict[str, Any]) -> dict:
+    _require_perm(context, "create_posts")
+    if "post_id" not in args:
+        raise JsonRpcError(INVALID_PARAMS, "post_id is required")
+    api_key = context["api_key"]
+    post = _get_post_for_key(api_key, args["post_id"])
+    post_id = str(post.id)
+    try:
+        delete_post(post)
+    except PostChangeError as exc:
+        raise JsonRpcError(INVALID_PARAMS, str(exc)) from exc
+    return _wrap_text({"deleted": post_id, "restorable_for_days": 30})
+
+
+register_tool(
+    Tool(
+        name="delete_post",
+        description=(
+            "Delete a draft or scheduled post. It goes to the Trash, where a person can restore it in the "
+            "app for 30 days. Published and publishing posts are refused."
+        ),
+        input_schema={
+            "type": "object",
+            "properties": {"post_id": {"type": "string", "format": "uuid"}},
+            "required": ["post_id"],
+            "additionalProperties": False,
+        },
+        handler=_delete_post,
     )
 )
 

@@ -18,11 +18,12 @@ defence against spending DB cycles for unauthorized callers.
 
 from __future__ import annotations
 
+import datetime as dt
 import uuid
 
 from django.http import HttpRequest
 from django.shortcuts import get_object_or_404
-from ninja import Router
+from ninja import Query, Router
 from ninja.errors import HttpError
 
 from apps.api.limits import check_platform_quota, enforce_http_rate_limits
@@ -33,8 +34,11 @@ from apps.api.middleware import (
     log_audit_entry,
     release_idempotent_claim,
 )
+from apps.api.pagination import decode_offset_cursor, encode_offset_cursor
+from apps.api.posts import PostChangeError, delete_post, filtered_posts, update_post
 from apps.api.schemas import (
     CreatePostRequest,
+    PostListResponse,
     PostResponse,
     ScheduleRequest,
     UpdatePostRequest,
@@ -42,10 +46,7 @@ from apps.api.schemas import (
 from apps.composer.models import Post
 from apps.composer.services import (
     create_post,
-    media_change_blocker,
-    sync_post_scheduled_at,
     transition_platform_post,
-    usable_media_types,
 )
 from apps.social_accounts.models import SocialAccount
 
@@ -288,6 +289,57 @@ def create(request, payload: CreatePostRequest):
     return status_code, body
 
 
+@router.get("/", response=PostListResponse, summary="List posts, newest first")
+def list_posts(
+    request,
+    status: str | None = None,
+    scheduled_after: dt.datetime | None = None,
+    scheduled_before: dt.datetime | None = None,
+    limit: int = Query(50, ge=1, le=100),
+    cursor: str | None = None,
+):
+    """Posts whose every channel is in the key's allowlist.
+
+    ``status`` matches a post if any channel has it. Pass ``next_cursor`` back
+    as ``cursor`` for the next page.
+    """
+    enforce_http_rate_limits(request, is_write=False)
+    try:
+        offset = decode_offset_cursor(cursor)
+        posts = filtered_posts(
+            request.api_key,
+            status=status,
+            scheduled_after=scheduled_after,
+            scheduled_before=scheduled_before,
+        )
+    except PostChangeError as exc:
+        raise HttpError(exc.status, str(exc)) from exc
+    except ValueError as exc:
+        raise HttpError(422, "Invalid cursor.") from exc
+
+    rows = list(posts[offset : offset + limit + 1])
+    log_audit_entry(request, action="post.list", target_id=None, status_code=200)
+    return PostListResponse(
+        posts=[_post_to_response(request, post) for post in rows[:limit]],
+        limit=limit,
+        next_cursor=encode_offset_cursor(offset + limit) if len(rows) > limit else None,
+    )
+
+
+@router.delete("/{post_id}", response={204: None}, summary="Delete a post that hasn't gone out")
+def destroy(request, post_id: uuid.UUID):
+    """Moves it to the trash, where it can be restored in the app for 30 days."""
+    enforce_http_rate_limits(request, is_write=True)
+    _require_perm(request, "create_posts")
+    post = _get_workspace_post(request, post_id)
+    try:
+        delete_post(post, user=getattr(request, "user", None))
+    except PostChangeError as exc:
+        raise HttpError(exc.status, str(exc)) from exc
+    log_audit_entry(request, action="post.delete", target_id=post_id, status_code=204)
+    return 204, None
+
+
 @router.get("/{post_id}", response=PostResponse, summary="Read a single post")
 def retrieve(request, post_id: uuid.UUID):
     enforce_http_rate_limits(request, is_write=False)
@@ -302,10 +354,6 @@ def update(request, post_id: uuid.UUID, payload: UpdatePostRequest):
     _require_perm(request, "create_posts")  # mirrors composer's create-or-edit perm
     post = _get_workspace_post(request, post_id)
 
-    # Only allow updates while editable.
-    if not post.is_editable:
-        raise HttpError(409, f"Post is not editable in status {post.status}.")
-
     # Re-timing a scheduled post is publish-budget behaviour: pushing
     # ``scheduled_at`` into the past makes the publisher fire the post on
     # its very next poll (~15 s), and pushing it far into the future buries
@@ -317,91 +365,19 @@ def update(request, post_id: uuid.UUID, payload: UpdatePostRequest):
     if payload.scheduled_at is not None and post.platform_posts.filter(status="scheduled").exists():
         _require_perm(request, "publish_directly")
 
-    # ---- Validate-everything-first.
-    #
-    # Codex review found two bugs in the previous implementation:
-    #   (a) ``scheduled_children.update(scheduled_at=...)`` ran BEFORE
-    #       media validation, so a 422 from a foreign media asset still
-    #       committed the new schedule timestamp to the DB.
-    #   (b) ``post.media_attachments.all().delete()`` + the create loop
-    #       were not wrapped in a transaction, so a mid-loop failure
-    #       deleted the originals and persisted only a partial new set.
-    # Fix: resolve every required reference and reject every invalid
-    # input before any database mutation, then perform all mutations
-    # inside a single ``transaction.atomic()`` block. Either everything
-    # commits or nothing does.
-    from django.db import transaction
-
-    from apps.composer.models import PostMedia
-    from apps.media_library.models import MediaAsset
-
-    wanted_media: list = []
-    resolved_assets: dict = {}
-    if payload.media_asset_ids is not None:
-        wanted_media = list(payload.media_asset_ids)
-        resolved_assets = {a.id: a for a in MediaAsset.objects.filter(id__in=wanted_media, workspace=post.workspace)}
-        missing = [i for i in wanted_media if i not in resolved_assets]
-        if missing:
-            raise HttpError(422, f"Media asset(s) not in workspace: {missing}")
-        # A scheduled post may be edited, but not into one it can't publish:
-        # swapping a TikTok post's video for an image, or emptying a pin's
-        # media, would leave it queued to fail after the schedule route had
-        # checked it.
-        reason = media_change_blocker(
-            post, media_types_after=usable_media_types(resolved_assets[mid] for mid in wanted_media)
+    try:
+        update_post(
+            post,
+            caption=payload.caption,
+            title=payload.title,
+            first_comment=payload.first_comment,
+            internal_notes=payload.internal_notes,
+            media_asset_ids=payload.media_asset_ids,
+            scheduled_at=payload.scheduled_at,
+            proposed_publish_at=payload.proposed_publish_at,
         )
-        if reason:
-            raise HttpError(422, reason)
-
-    with transaction.atomic():
-        update_fields: list[str] = []
-        if payload.caption is not None:
-            post.caption = payload.caption
-            update_fields.append("caption")
-        if payload.title is not None:
-            post.title = payload.title
-            update_fields.append("title")
-        if payload.first_comment is not None:
-            post.first_comment = payload.first_comment
-            update_fields.append("first_comment")
-        if payload.internal_notes is not None:
-            post.internal_notes = payload.internal_notes
-            update_fields.append("internal_notes")
-        if payload.scheduled_at is not None:
-            # Re-time any currently-scheduled child. Drafts are unaffected.
-            # ``QuerySet.update()`` bypasses ``auto_now``, so we include
-            # ``updated_at=timezone.now()`` explicitly. Otherwise each
-            # child's ``updated_at`` would freeze at its creation time
-            # despite an effective state change.
-            from django.utils import timezone as _tz
-
-            scheduled_children = post.platform_posts.filter(status="scheduled")
-            scheduled_children.update(scheduled_at=payload.scheduled_at, updated_at=_tz.now())
-            post.scheduled_at = payload.scheduled_at
-            update_fields.append("scheduled_at")
-        if payload.proposed_publish_at is not None:
-            # Draft-stage suggestion; null is a no-op, consistent with the
-            # other PATCH fields. Not gated on publish_directly — it never
-            # reaches the publisher.
-            post.proposed_publish_at = payload.proposed_publish_at
-            update_fields.append("proposed_publish_at")
-        if payload.media_asset_ids is not None:
-            # Replace the attachment set in order. Validated above, so
-            # the only remaining failure modes are DB-level — the atomic
-            # block rolls back the whole route if any single
-            # ``PostMedia.objects.create`` raises.
-            post.media_attachments.all().delete()
-            for position, mid in enumerate(wanted_media):
-                PostMedia.objects.create(
-                    post=post,
-                    media_asset=resolved_assets[mid],
-                    position=position,
-                )
-
-        if update_fields:
-            post.save(update_fields=[*update_fields, "updated_at"])
-
-        sync_post_scheduled_at(post)
+    except PostChangeError as exc:
+        raise HttpError(exc.status, str(exc)) from exc
 
     post.refresh_from_db()
     log_audit_entry(request, action="post.update", target_id=post.id, status_code=200)

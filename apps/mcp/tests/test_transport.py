@@ -1066,3 +1066,35 @@ class TestAnalyticsPermissionGate:
         )
         assert body["error"]["code"] == INVALID_PARAMS
         assert "view_analytics" in body["error"]["message"].lower()
+
+
+@pytest.mark.django_db
+class TestEditAndDeletePostTools:
+    def _call(self, client, name, arguments):
+        _status, body = _post(client, _rpc("tools/call", {"name": name, "arguments": arguments}))
+        return body
+
+    def test_edit_changes_the_caption_and_time(self, client_with_token, scheduled_post):
+        when = (timezone.now() + timedelta(days=3)).replace(microsecond=0)
+
+        body = self._call(
+            client_with_token,
+            "edit_post",
+            {"post_id": str(scheduled_post.id), "caption": "new words", "scheduled_at": when.isoformat()},
+        )
+
+        assert "error" not in body, body
+        scheduled_post.refresh_from_db()
+        assert scheduled_post.caption == "new words"
+        assert scheduled_post.platform_posts.get().scheduled_at == when
+
+    def test_delete_moves_the_post_to_trash(self, client_with_token, draft_post):
+        from apps.composer.models import TrashedPost
+
+        post_id = draft_post.id
+
+        body = self._call(client_with_token, "delete_post", {"post_id": str(post_id)})
+
+        assert "error" not in body, body
+        assert TrashedPost.objects.get().post_id == post_id
+        assert not Post.objects.filter(id=post_id).exists()

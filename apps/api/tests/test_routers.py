@@ -777,3 +777,46 @@ class TestProposedPublishAt:
         body = r.json()
         assert body["scheduled_at"] is not None
         assert body["proposed_publish_at"] is None
+
+
+# ---------------------------------------------------------------------------
+# Listing and deleting
+# ---------------------------------------------------------------------------
+
+
+def _existing(workspace, account, status, caption):
+    from apps.composer.models import PlatformPost, Post
+
+    post = Post.objects.create(workspace=workspace, caption=caption)
+    PlatformPost.objects.create(post=post, social_account=account, status=status)
+    return post
+
+
+@pytest.mark.django_db
+def test_posts_can_be_listed_within_the_allowlist(client_with_token, workspace, social_account, foreign_account):
+    mine = _existing(workspace, social_account, "draft", "mine")
+    _existing(foreign_account.workspace, foreign_account, "draft", "theirs")
+    sent = _existing(workspace, social_account, "published", "sent")
+
+    first = client_with_token.get("/api/v1/posts/?limit=1").json()
+    second = client_with_token.get(f"/api/v1/posts/?limit=1&cursor={first['next_cursor']}").json()
+    drafts = client_with_token.get("/api/v1/posts/?status=draft").json()
+
+    assert [p["id"] for p in first["posts"] + second["posts"]] == [str(sent.id), str(mine.id)]
+    assert second["next_cursor"] is None
+    assert [p["caption"] for p in drafts["posts"]] == ["mine"]
+    assert client_with_token.get("/api/v1/posts/?status=nope").status_code == 422
+
+
+@pytest.mark.django_db
+def test_delete_moves_a_draft_to_trash_and_refuses_a_published_post(client_with_token, workspace, social_account):
+    from apps.composer.models import Post, TrashedPost
+
+    draft = _existing(workspace, social_account, "draft", "gone")
+    sent = _existing(workspace, social_account, "published", "sent")
+    draft_id = draft.id
+
+    assert client_with_token.delete(f"/api/v1/posts/{draft_id}").status_code == 204
+    assert TrashedPost.objects.get().post_id == draft_id
+    assert client_with_token.delete(f"/api/v1/posts/{sent.id}").status_code == 409
+    assert list(Post.objects.values_list("id", flat=True)) == [sent.id]
