@@ -1,6 +1,6 @@
 {% load common_extras %}{% comment %}
 Calendar mode shell for the Publish page.
-Toolbar: nav arrows + period + Today + view dropdown | right: filter dropdowns.
+Toolbar: nav arrows + period + Today | view switcher + filters. Timezone sits by the legend.
 {% endcomment %}
 
 <div class="flex-1 flex flex-col min-h-0 -mx-3 sm:-mx-4 lg:-mx-6"
@@ -19,65 +19,51 @@ Toolbar: nav arrows + period + Today + view dropdown | right: filter dropdowns.
         <div class="flex items-center gap-2">
             <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view={{ view_type }}&date={{ prev_date }}{{ channel_query }}"
                data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view={{ view_type }}&date={{ prev_date }}" :href="withChannels($el.dataset.base)"
-               class="w-7 h-7 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 flex items-center justify-center transition-all duration-150">
+               class="w-8 h-8 rounded-lg border border-stone-200 text-stone-500 hover:text-stone-800 hover:bg-stone-50 flex items-center justify-center transition-colors duration-150">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M15 19l-7-7 7-7"/></svg>
             </a>
             <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view={{ view_type }}&date={{ next_date }}{{ channel_query }}"
                data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view={{ view_type }}&date={{ next_date }}" :href="withChannels($el.dataset.base)"
-               class="w-7 h-7 rounded-md text-stone-400 hover:text-stone-700 hover:bg-stone-100 flex items-center justify-center transition-all duration-150">
+               class="w-8 h-8 rounded-lg border border-stone-200 text-stone-500 hover:text-stone-800 hover:bg-stone-50 flex items-center justify-center transition-colors duration-150">
                 <svg class="w-4 h-4" fill="none" stroke="currentColor" viewBox="0 0 24 24"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="2" d="M9 5l7 7-7 7"/></svg>
             </a>
         </div>
 
-        <h2 class="text-base font-bold text-stone-900 tracking-tight">
+        <h2 class="text-base font-semibold text-stone-900 tracking-tight mr-1">
             {{ period_label }}
         </h2>
 
         {% if is_today_in_view %}
-        <span class="px-3 py-1 text-xs font-semibold text-stone-300 border border-stone-100 rounded-md cursor-default select-none"
+        <span class="inline-flex items-center h-8 px-3 text-xs font-semibold text-stone-400 bg-stone-50 border border-stone-200 rounded-lg cursor-default select-none"
               aria-disabled="true" title="Already showing today">
             Today
         </span>
         {% else %}
         <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view={{ view_type }}{{ channel_query }}"
            data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view={{ view_type }}" :href="withChannels($el.dataset.base)"
-           class="px-3 py-1 text-xs font-semibold text-stone-600 border border-stone-200 rounded-md hover:bg-stone-50 transition-all duration-150 no-underline">
+           class="inline-flex items-center h-8 px-3 text-xs font-semibold text-stone-700 border border-stone-200 rounded-lg hover:bg-stone-50 transition-colors duration-150 no-underline">
             Today
         </a>
         {% endif %}
 
-        <!-- View dropdown (Month/Week/Day) -->
-        <div class="relative" @click.away="viewOpen = false">
-            <button @click="viewOpen = !viewOpen"
-                    class="flex items-center gap-1.5 px-3 py-1 text-xs font-semibold text-stone-600 border border-stone-200 rounded-md hover:bg-stone-50 transition-all duration-150">
-                <span x-text="activeView.charAt(0).toUpperCase() + activeView.slice(1)">{{ view_type|title }}</span>
-                <svg class="w-3 h-3 text-stone-400" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2"><path stroke-linecap="round" stroke-linejoin="round" d="M19 9l-7 7-7-7"/></svg>
-            </button>
-            <div x-show="viewOpen" x-cloak
-                 x-transition:enter="transition ease-out duration-100"
-                 x-transition:enter-start="opacity-0 -translate-y-1"
-                 x-transition:enter-end="opacity-100 translate-y-0"
-                 class="absolute left-0 top-full mt-1 bg-white rounded-lg shadow-lg ring-1 ring-stone-200 py-1 z-50 min-w-[100px]">
-                <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=month&date={{ target_date|date:'Y-m-d' }}{{ channel_query }}"
-                   data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=month&date={{ target_date|date:'Y-m-d' }}" :href="withChannels($el.dataset.base)"
-                   class="block w-full text-left px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors no-underline {% if view_type == 'month' %}text-orange-600 bg-orange-50{% endif %}">
-                    Month
-                </a>
-                <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=week&date={{ target_date|date:'Y-m-d' }}{{ channel_query }}"
-                   data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=week&date={{ target_date|date:'Y-m-d' }}" :href="withChannels($el.dataset.base)"
-                   class="block w-full text-left px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors no-underline {% if view_type == 'week' %}text-orange-600 bg-orange-50{% endif %}">
-                    Week
-                </a>
-                <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=day&date={{ target_date|date:'Y-m-d' }}{{ channel_query }}"
-                   data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=day&date={{ target_date|date:'Y-m-d' }}" :href="withChannels($el.dataset.base)"
-                   class="block w-full text-left px-3 py-1.5 text-xs font-medium text-stone-600 hover:bg-stone-50 transition-colors no-underline {% if view_type == 'day' %}text-orange-600 bg-orange-50{% endif %}">
-                    Day
-                </a>
-            </div>
+        <!-- View switcher (Month/Week/Day) -->
+        <div class="flex items-center bg-stone-100 rounded-lg p-0.5 ml-auto" role="tablist" aria-label="Calendar view">
+            <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=month&date={{ target_date|date:'Y-m-d' }}{{ channel_query }}"
+               data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=month&date={{ target_date|date:'Y-m-d' }}" :href="withChannels($el.dataset.base)"
+               role="tab" aria-selected="{% if view_type == 'month' %}true{% else %}false{% endif %}"
+               class="px-3 h-7 inline-flex items-center rounded-md text-xs font-semibold no-underline transition-colors {% if view_type == 'month' %}bg-white text-stone-900 shadow-sm ring-1 ring-stone-200{% else %}text-stone-500 hover:text-stone-800{% endif %}">Month</a>
+            <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=week&date={{ target_date|date:'Y-m-d' }}{{ channel_query }}"
+               data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=week&date={{ target_date|date:'Y-m-d' }}" :href="withChannels($el.dataset.base)"
+               role="tab" aria-selected="{% if view_type == 'week' %}true{% else %}false{% endif %}"
+               class="px-3 h-7 inline-flex items-center rounded-md text-xs font-semibold no-underline transition-colors {% if view_type == 'week' %}bg-white text-stone-900 shadow-sm ring-1 ring-stone-200{% else %}text-stone-500 hover:text-stone-800{% endif %}">Week</a>
+            <a href="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=day&date={{ target_date|date:'Y-m-d' }}{{ channel_query }}"
+               data-base="{% url 'calendar:calendar' workspace_id=workspace.id %}?mode=calendar&view=day&date={{ target_date|date:'Y-m-d' }}" :href="withChannels($el.dataset.base)"
+               role="tab" aria-selected="{% if view_type == 'day' %}true{% else %}false{% endif %}"
+               class="px-3 h-7 inline-flex items-center rounded-md text-xs font-semibold no-underline transition-colors {% if view_type == 'day' %}bg-white text-stone-900 shadow-sm ring-1 ring-stone-200{% else %}text-stone-500 hover:text-stone-800{% endif %}">Day</a>
         </div>
 
         <!-- Right side: filter dropdowns -->
-        <div class="cal-filters-scroll flex items-center gap-2 ml-auto overflow-x-auto flex-nowrap" style="-webkit-overflow-scrolling: touch; scrollbar-width: none;">
+        <div class="cal-filters-scroll flex items-center gap-2 overflow-x-auto flex-nowrap" style="-webkit-overflow-scrolling: touch; scrollbar-width: none;">
             <!-- Status filter -->
             {% ui_select model="calendarFilters.status" options=status_choices onchange="reloadCalendar()" placeholder="All Posts" icon="status" %}
 
@@ -87,8 +73,6 @@ Toolbar: nav arrows + period + Today + view dropdown | right: filter dropdowns.
             <!-- Tags filter -->
             {% ui_select model="calendarFilters.tag" options=all_tags onchange="reloadCalendar()" placeholder="Tags" icon="tag" %}
 
-            <!-- Timezone -->
-            {% ui_select model="calendarFilters.tz" options=timezone_options onchange="reloadCalendar()" placeholder="Timezone" icon="clock" %}
         </div>
     </div>
 
@@ -118,7 +102,12 @@ Toolbar: nav arrows + period + Today + view dropdown | right: filter dropdowns.
 
     <!-- Status legend -->
     <div class="px-3 sm:px-4 lg:px-6 pt-4 lg:pt-6">
-        <div class="flex flex-wrap items-center justify-end gap-x-1.5 gap-y-2 text-[11px]">
+        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[11px]">
+            <!-- Timezone: rarely changed, so it lives with the grid it affects -->
+            <div class="mr-auto flex items-center gap-2 text-stone-500">
+                <span>Times shown in</span>
+                {% ui_select model="calendarFilters.tz" options=timezone_options onchange="reloadCalendar()" placeholder="Timezone" icon="clock" %}
+            </div>
             <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#A8A29E"></span><span style="color:#57534E">Draft</span></span>
             <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#F97316"></span><span style="color:#C2410C">Pending Review</span></span>
             <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#14B8A6"></span><span style="color:#0F766E">Approved</span></span>

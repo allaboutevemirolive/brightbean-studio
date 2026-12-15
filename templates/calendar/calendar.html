@@ -30,6 +30,13 @@
             </button>
         </div>
 
+        <!-- Primary action: the one filled button on the page -->
+        <a href="{% url 'composer:compose' workspace_id=workspace.id %}"
+           class="inline-flex items-center gap-1.5 h-8 px-3 rounded-full bg-stone-900 text-white text-sm font-medium hover:bg-stone-700 transition-colors no-underline">
+            <svg class="w-3.5 h-3.5" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.25" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" d="M12 5v14M5 12h14"/></svg>
+            New post
+        </a>
+
         <!-- Occasional tools, kept out of the way of the tabs -->
         <div class="relative" x-data="{ toolsOpen: false }" @keydown.escape="toolsOpen = false">
             <button type="button" @click="toolsOpen = !toolsOpen" :aria-expanded="toolsOpen"
