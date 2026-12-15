@@ -41,6 +41,14 @@ Main sidebar navigation. Settings pages replace this through the
     <span class="sidebar-nav-label">Analytics</span>
 </a>
 {% endif %}
+
+{% if sidebar_can_manage_channels %}
+<a href="{% url 'social_accounts:list' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item{% if sidebar_unhealthy_channels %} has-dot has-dot-alert{% endif %}{% if app_name == 'social_accounts' %} active" aria-current="page{% endif %}" title="Channels">
+    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="18" cy="5" r="3"/><circle cx="6" cy="12" r="3"/><circle cx="18" cy="19" r="3"/><line x1="8.59" y1="13.51" x2="15.42" y2="17.49"/><line x1="15.41" y1="6.51" x2="8.59" y2="10.49"/></svg>
+    <span class="sidebar-nav-label">Channels</span>
+    {% if sidebar_unhealthy_channels %}<span class="sidebar-badge sidebar-badge-alert" title="{{ sidebar_unhealthy_channels|length }} channel{{ sidebar_unhealthy_channels|length|pluralize }} need{{ sidebar_unhealthy_channels|length|pluralize:"s," }} attention">{{ sidebar_unhealthy_channels|length }}</span>{% endif %}
+</a>
+{% endif %}
 {% endwith %}
 {% endif %}
 
@@ -57,6 +65,3 @@ Main sidebar navigation. Settings pages replace this through the
 </a>
 {% endif %}
 
-{% if request.workspace %}
-{% include "partials/sidebar/_channels.html" %}
-{% endif %}

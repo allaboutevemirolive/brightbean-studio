@@ -51,11 +51,6 @@ class SidebarTestCase(TestCase):
 
 
 class ChannelRowTests(SidebarTestCase):
-    def test_channel_links_to_publish_filtered_by_that_channel(self):
-        account = self.account("Sky")
-        resp = self.client.get(self.publish_url)
-        self.assertContains(resp, f'href="{self.publish_url}?channel={account.id}"')
-
     def test_selected_channel_is_marked_and_passed_to_the_page(self):
         account = self.account("Sky")
         resp = self.client.get(self.publish_url, {"channel": str(account.id)})
@@ -84,24 +79,92 @@ class ChannelRowTests(SidebarTestCase):
         resp = self.client.get(self.publish_url, {"mode": "list", "channel": str(account.id)})
         self.assertIn(account, resp.context["channels_with_posts"])
 
-    def test_broken_channel_links_to_the_accounts_page(self):
-        account = self.account("Broken", platform="facebook", status=SocialAccount.ConnectionStatus.ERROR)
-        resp = self.client.get(self.publish_url)
-        accounts_url = reverse("social_accounts:list", kwargs={"workspace_id": self.ws.id})
-        self.assertContains(resp, f'href="{accounts_url}"')
-        self.assertContains(resp, 'title="Fix Broken"')
-        self.assertContains(resp, f'href="{self.publish_url}?channel={account.id}"')
 
-    def test_one_connect_row_once_something_is_connected(self):
-        self.account("Sky")
+
+class ChannelsNavTests(SidebarTestCase):
+    def accounts_url(self):
+        return reverse("social_accounts:list", kwargs={"workspace_id": self.ws.id})
+
+    def test_channels_is_one_nav_item_not_a_list_of_rows(self):
+        account = self.account("Sky")
         resp = self.client.get(self.publish_url)
-        self.assertContains(resp, "sidebar-connect-row")
+        self.assertContains(resp, f'href="{self.accounts_url()}"')
+        self.assertContains(resp, 'title="Channels"')
+        # The old per-channel rows and "Connect channel" row are gone.
+        self.assertNotContains(resp, f'href="{self.publish_url}?channel={account.id}"')
+        self.assertNotContains(resp, 'class="sidebar-nav-item sidebar-connect-row"')
         self.assertNotContains(resp, '<div class="sidebar-connect-channels"')
 
-    def test_suggestions_while_nothing_is_connected(self):
+    def test_broken_channels_show_as_a_count_on_the_item(self):
+        self.account("Broken", platform="facebook", status=SocialAccount.ConnectionStatus.ERROR)
+        self.account("Sky")
         resp = self.client.get(self.publish_url)
-        self.assertContains(resp, '<div class="sidebar-connect-channels"')
-        self.assertNotContains(resp, "sidebar-connect-row")
+        self.assertContains(resp, 'class="mb-1 sidebar-nav-item has-dot has-dot-alert" title="Channels"')
+        self.assertContains(resp, 'sidebar-badge sidebar-badge-alert" title="1 channel needs attention">1</span>')
+
+    def test_healthy_channels_leave_the_item_quiet(self):
+        self.account("Sky")
+        resp = self.client.get(self.publish_url)
+        self.assertContains(resp, 'class="mb-1 sidebar-nav-item" title="Channels"')
+
+    def test_notifications_and_settings_left_the_sidebar_bottom(self):
+        resp = self.client.get(self.publish_url)
+        self.assertNotContains(resp, 'title="Notifications"')
+        self.assertNotContains(resp, 'title="Settings"')
+        self.assertNotContains(resp, "sidebar-bottom")
+        # Both still reachable from the org menu.
+        self.assertContains(resp, f'href="{reverse("notifications:list")}"')
+        self.assertContains(resp, f'href="{reverse("accounts:settings")}"')
+
+
+class ChannelsPageTests(SidebarTestCase):
+    def setUp(self):
+        super().setUp()
+        self.url = reverse("social_accounts:list", kwargs={"workspace_id": self.ws.id})
+
+    def test_lists_channels_with_upcoming_posts_and_a_view_posts_link(self):
+        account = self.account("Sky")
+        self.post(account, PlatformPost.Status.SCHEDULED)
+        self.post(account, PlatformPost.Status.SCHEDULED)
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["accounts"][0].upcoming_count, 2)
+        self.assertContains(resp, "2 upcoming")
+        self.assertContains(resp, f'href="{self.publish_url}?channel={account.id}"')
+
+    def test_broken_channel_is_called_out_at_the_top(self):
+        self.account("Sky")
+        broken = self.account("Broken", platform="facebook", status=SocialAccount.ConnectionStatus.ERROR)
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.context["attention"], [broken])
+        self.assertContains(resp, 'role="alert"')
+        self.assertContains(resp, "1 connected, 1 needs attention")
+
+    def test_page_uses_the_main_navigation_with_channels_selected(self):
+        resp = self.client.get(self.url)
+        self.assertContains(resp, 'title="Channels"')
+        self.assertContains(resp, 'aria-current="page"')
+        self.assertNotContains(resp, "Workspace Settings")
+
+    def test_offers_platforms_that_are_not_connected_yet(self):
+        self.account("Sky", platform="bluesky")
+        resp = self.client.get(self.url)
+        offered = [platform for platform, _label in resp.context["add_tiles"]]
+        self.assertNotIn("bluesky", offered)
+        self.assertLessEqual(len(offered), 4)
+        self.assertContains(resp, "Add a channel")
+
+    def test_empty_workspace_invites_the_first_connection(self):
+        resp = self.client.get(self.url)
+        self.assertContains(resp, "No channels connected yet")
+        self.assertContains(resp, "Connect channel")
+
+    def test_filter_data_lets_the_page_filter_without_a_request(self):
+        self.account("Sky")
+        self.account("Broken", platform="facebook", status=SocialAccount.ConnectionStatus.ERROR)
+        resp = self.client.get(self.url)
+        health = {row["text"]: row["health"] for row in resp.context["filter_data"]}
+        self.assertEqual(health, {"broken": "attention", "sky": "connected"})
 
 
 class BadgeTests(SidebarTestCase):
@@ -132,10 +195,17 @@ class BadgeTests(SidebarTestCase):
         self.assertContains(resp, "1 to review")
         self.assertContains(resp, f'href="{self.publish_url}?mode=list&tab=approvals"')
 
-    def test_unread_notifications_are_counted(self):
+    def test_unread_notifications_are_counted_in_the_org_menu(self):
         Notification.objects.create(user=self.user, event_type="post_failed", title="Nope", body="")
         resp = self.client.get(self.publish_url)
-        self.assertContains(resp, 'class="sidebar-nav-item has-dot" title="Notifications"')
+        self.assertEqual(resp.context["unread_notification_count"], 1)
+        # Count in the menu, dot on the avatar.
+        self.assertContains(resp, "bg-orange-500 ring-2 ring-white")
+        self.assertContains(resp, ">1</span>")
+
+    def test_no_dot_when_everything_is_read(self):
+        resp = self.client.get(self.publish_url)
+        self.assertNotContains(resp, "bg-orange-500 ring-2 ring-white")
 
 
 class PublishToolsTests(SidebarTestCase):

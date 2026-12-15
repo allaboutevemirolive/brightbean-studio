@@ -173,6 +173,8 @@ def sidebar_context(request):
         # The analytics views require view_analytics; hide the link from a role
         # (built-in contributor, or a custom role) that would only get a 403.
         "sidebar_can_view_analytics": _has_permission(request, "view_analytics"),
+        # The Channels page requires manage_social_accounts; don't link a role to a 403.
+        "sidebar_can_manage_channels": _has_permission(request, "manage_social_accounts"),
         "show_review_banner": show_review_banner,
     }
 

@@ -15,6 +15,7 @@ from django.contrib.auth.decorators import login_required
 from django.core import signing
 from django.core.exceptions import PermissionDenied
 from django.db import transaction
+from django.db.models import Count, Max, Q
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
@@ -177,26 +178,92 @@ def _resolve_mastodon_extra_creds(session_data):
 # ------------------------------------------------------------------
 
 
+# What the sidebar's Channels badge counts: broken now, and not parked on purpose.
+_ATTENTION_STATUSES = (
+    SocialAccount.ConnectionStatus.DISCONNECTED,
+    SocialAccount.ConnectionStatus.ERROR,
+    SocialAccount.ConnectionStatus.TOKEN_EXPIRING,
+)
+
+# Platforms whose connect flow starts with the Meta setup check.
+_META_SETUP_PLATFORMS = {platform for platform, _label, _env in setup_check.META_PLATFORMS}
+
+
+def _channel_queryset(workspace_id):
+    """Accounts with the numbers the Channels page shows next to each one."""
+    return (
+        SocialAccount.objects.for_workspace(workspace_id)
+        .prefetch_related("posting_slots")
+        .annotate(
+            upcoming_count=Count("platform_posts", filter=Q(platform_posts__status="scheduled")),
+            last_published_at=Max("platform_posts__published_at", filter=Q(platform_posts__status="published")),
+        )
+    )
+
+
+def _channel_health(account):
+    if account.archived_at:
+        return "archived"
+    if account.connection_status in _ATTENTION_STATUSES:
+        return "attention"
+    return "connected"
+
+
+def _prepare_channels(accounts):
+    for account in accounts:
+        account.health = _channel_health(account)
+    return _with_daily_limits(accounts)
+
+
 @login_required
 @require_permission("manage_social_accounts")
 def account_list(request, workspace_id):
-    """List connected social accounts for a workspace."""
-    accounts = (
-        SocialAccount.objects.for_workspace(workspace_id)
-        .prefetch_related("posting_slots")
-        .order_by("platform", "account_name")
-    )
+    """Channels page: every connected account, what needs fixing, and how to add more."""
     configured_platforms = _get_configured_platforms(request.org.id)
+    platform_choices = _get_visible_platform_choices()
+
+    accounts = _prepare_channels(
+        mark_duplicates(list(_channel_queryset(workspace_id).order_by("platform", "account_name")))
+    )
+    attention = [a for a in accounts if a.health == "attention"]
+    connected_platforms = {a.platform for a in accounts if a.health != "archived"}
+
+    # Rows the page can filter on without another request.
+    filter_data = [
+        {
+            "id": str(a.id),
+            "health": a.health,
+            "platform": a.platform,
+            "text": f"{a.account_name} {a.account_handle}".strip().lower(),
+        }
+        for a in accounts
+    ]
+    present = {a.platform: a.get_platform_display() for a in accounts}
+    platform_options = [{"value": value, "label": label} for value, label in sorted(present.items(), key=lambda i: i[1])]
+
+    from apps.common.context_processors import _connect_suggestion_rank
+
+    add_tiles = sorted(
+        ((p, label) for p, label in platform_choices if p not in connected_platforms),
+        key=_connect_suggestion_rank,
+    )[:4]
 
     return render(
         request,
         "social_accounts/list.html",
         {
-            "accounts": _with_daily_limits(mark_duplicates(list(accounts))),
+            "accounts": accounts,
+            "attention": attention,
+            "attention_count": len(attention),
+            "connected_count": sum(1 for a in accounts if a.health == "connected"),
+            "archived_count": sum(1 for a in accounts if a.health == "archived"),
+            "filter_data": filter_data,
+            "platform_options": platform_options,
+            "add_tiles": add_tiles,
+            "meta_setup_platforms": _META_SETUP_PLATFORMS,
             "workspace_id": workspace_id,
             "configured_platforms": configured_platforms,
-            "platform_choices": PlatformCredential.Platform.choices,
-            "settings_active": "social_accounts",
+            "platform_choices": platform_choices,
         },
     )
 
@@ -895,6 +962,10 @@ def retry_webhooks(request, workspace_id, account_id):
 
 def _render_account_card(request, account, workspace_id):
     """Render one account card for an htmx ``outerHTML`` swap of ``#account-<id>``."""
+    # Reload with the page's own numbers so the swapped card matches the rest.
+    fresh = _channel_queryset(workspace_id).filter(pk=account.pk).first()
+    if fresh is not None:
+        account = _prepare_channels([fresh])[0]
     return render(
         request,
         "social_accounts/partials/_account_card.html",
