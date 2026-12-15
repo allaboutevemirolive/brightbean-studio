@@ -533,6 +533,11 @@ if SENTRY_DSN:
 
 # Platform credentials env vars (cloud version)
 PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = env.bool("PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED", default=True)
+# Platforms to leave off the connect page, e.g. "instagram_login" when your Meta
+# app can't offer it. The same as unticking them under Connect page platforms in
+# the admin; accounts already connected are unaffected.
+HIDDEN_PLATFORMS = env.list("HIDDEN_PLATFORMS", default=[])
+
 # Posting patterns that get an account flagged (apps.composer.safety). The
 # daily figures are warnings in the composer and hard limits for API clients on
 # new accounts; a per-account limit set on the Accounts page replaces them.

@@ -12,6 +12,11 @@ urlpatterns = [
         name="list",
     ),
     path(
+        "<uuid:workspace_id>/setup-check/",
+        views.meta_setup_check,
+        name="setup_check",
+    ),
+    path(
         "<uuid:workspace_id>/connect/",
         views.connect_platform,
         name="connect",

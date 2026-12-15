@@ -623,6 +623,7 @@ class PlatformVisibility(models.Model):
         visible, matching ``is_visible``.
         """
         hidden = set(cls.objects.filter(is_visible=False).values_list("platform", flat=True))
+        hidden.update(settings.HIDDEN_PLATFORMS)
         return [(value, label) for value, label in PlatformCredential.Platform.choices if value not in hidden]
 
 

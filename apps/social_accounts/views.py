@@ -26,6 +26,7 @@ from apps.credentials.models import PlatformCredential, derive_is_configured
 from apps.members.decorators import require_permission
 from providers.exceptions import QuotaExceededError
 
+from . import setup_check
 from .archive import archive_account
 from .error_messages import quota_connect_error
 from .merge import MergeError, mark_duplicates, merge_accounts
@@ -204,6 +205,27 @@ def _with_daily_limits(accounts):
     for account in accounts:
         account.effective_daily_limit = daily_limit(account)
     return accounts
+
+
+@login_required
+@require_permission("manage_social_accounts")
+def meta_setup_check(request, workspace_id):
+    """List what is still missing for the Meta platforms."""
+    configured = _get_configured_platforms(request.org.id)
+    workspace = request.workspace
+    return render(
+        request,
+        "social_accounts/setup_check.html",
+        {
+            "workspace_id": workspace_id,
+            "app_url_problem": setup_check.app_url_problem(),
+            "platforms": [
+                setup_check.check_platform(request, workspace, platform, label, env, configured=configured)
+                for platform, label, env in setup_check.META_PLATFORMS
+            ],
+            "settings_active": "social_accounts",
+        },
+    )
 
 
 # ------------------------------------------------------------------
