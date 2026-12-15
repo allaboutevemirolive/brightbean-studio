@@ -14,7 +14,10 @@ from .services import open_image
 
 logger = logging.getLogger(__name__)
 
-_PREFIX = "renditions"
+# Under media_library/ because only the folders in ``config.urls``'s
+# PUBLIC_MEDIA_PREFIXES (and the Caddyfile) are served, and the platform has to
+# be able to fetch this.
+_PREFIX = "media_library/renditions"
 # Instagram's ceiling for a photo.
 _MAX_JPEG_BYTES = 8 * 1024 * 1024
 _QUALITIES = (92, 85, 75)

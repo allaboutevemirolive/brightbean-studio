@@ -13,6 +13,7 @@ from apps.media_library.services import delete_asset
 from apps.publisher.engine import PublishEngine
 from apps.social_accounts.models import SocialAccount
 from apps.workspaces.models import Workspace
+from config.urls import PUBLIC_MEDIA_PREFIXES
 from providers.types import PostType, PublishResult
 
 
@@ -56,8 +57,11 @@ def test_instagram_is_sent_a_jpeg_copy(workspace, tmp_path):
 
     url = _published_url(workspace, "instagram", asset)
 
-    assert url.endswith(".jpg") and f"renditions/{asset.id}/" in url
-    (copy,) = (tmp_path / "renditions" / str(asset.id)).iterdir()
+    assert url.endswith(".jpg") and f"media_library/renditions/{asset.id}/" in url
+    # Instagram fetches it: it has to sit where media is publicly served.
+    path = url.split("/media/", 1)[1]
+    assert path.startswith(PUBLIC_MEDIA_PREFIXES)
+    (copy,) = (tmp_path / "media_library" / "renditions" / str(asset.id)).iterdir()
     with Image.open(copy) as image:
         # Transparent pixels become white rather than black.
         assert image.format == "JPEG" and image.getpixel((0, 0)) == (255, 255, 255)
@@ -76,4 +80,4 @@ def test_deleting_the_asset_removes_the_copy(workspace, tmp_path):
 
     delete_asset(asset)
 
-    assert not list((tmp_path / "renditions").rglob("*.jpg"))
+    assert not list((tmp_path / "media_library" / "renditions").rglob("*.jpg"))
