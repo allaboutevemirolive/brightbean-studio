@@ -3,8 +3,8 @@
 from __future__ import annotations
 
 import logging
-from datetime import datetime
 import time
+from datetime import datetime
 from urllib.parse import urlencode
 
 from .base import SocialProvider

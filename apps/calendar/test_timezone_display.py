@@ -40,9 +40,7 @@ class WorkspaceClockTests(TestCase):
 
     def _post(self, status, when, **extra):
         post = Post.objects.create(workspace=self.workspace, caption="hello", scheduled_at=when)
-        PlatformPost.objects.create(
-            post=post, social_account=self.account, status=status, scheduled_at=when, **extra
-        )
+        PlatformPost.objects.create(post=post, social_account=self.account, status=status, scheduled_at=when, **extra)
         return post
 
     def _get(self, name, **query):

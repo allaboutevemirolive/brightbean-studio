@@ -40,6 +40,8 @@ THIRD_PARTY_APPS = [
     "allauth.account",
     "allauth.socialaccount",
     "allauth.socialaccount.providers.google",
+    "allauth.socialaccount.providers.openid_connect",
+    "allauth.mfa",
     "django_htmx",
     "tailwind",
     "csp",
@@ -349,6 +351,35 @@ SOCIALACCOUNT_PROVIDERS = {
         "VERIFIED_EMAIL": True,
     },
 }
+
+# Single sign-on against your own identity provider (OpenID Connect). Register
+# <APP_URL>/accounts/oidc/<OIDC_PROVIDER_ID>/login/callback/ as its redirect URI.
+# Sign-ins are matched to existing users by a provider-verified email, so only
+# point this at a provider you control.
+OIDC_SERVER_URL = env("OIDC_SERVER_URL", default="")
+OIDC_CLIENT_ID = env("OIDC_CLIENT_ID", default="")
+OIDC_CLIENT_SECRET = env("OIDC_CLIENT_SECRET", default="")
+OIDC_PROVIDER_ID = env("OIDC_PROVIDER_ID", default="sso")
+if OIDC_SERVER_URL and OIDC_CLIENT_ID:
+    SOCIALACCOUNT_PROVIDERS["openid_connect"] = {
+        "APPS": [
+            {
+                "provider_id": OIDC_PROVIDER_ID,
+                "name": env("OIDC_NAME", default="single sign-on"),
+                "client_id": OIDC_CLIENT_ID,
+                "secret": OIDC_CLIENT_SECRET,
+                "settings": {"server_url": OIDC_SERVER_URL},
+            }
+        ]
+    }
+
+# Two-step sign-in (authenticator app plus recovery codes), at /accounts/2fa/.
+MFA_SUPPORTED_TYPES = ["totp", "recovery_codes"]
+MFA_TOTP_ISSUER = "BrightBean Studio"
+MFA_ADAPTER = "apps.accounts.adapters.MFAAdapter"
+# Addresses are not verified here (ACCOUNT_EMAIL_VERIFICATION = "none"), so
+# allauth's default would stop everyone from turning two-step sign-in on.
+MFA_ALLOW_UNVERIFIED_EMAIL = True
 
 SOCIALACCOUNT_EMAIL_AUTHENTICATION = True
 SOCIALACCOUNT_EMAIL_AUTHENTICATION_AUTO_CONNECT = True

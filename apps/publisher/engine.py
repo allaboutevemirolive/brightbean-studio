@@ -151,6 +151,7 @@ def _jpeg_copy_url(asset, account) -> str:
             retryable=False,
         ) from exc
 
+
 # States that legitimately explain a lost race in ``_fail_permanently``: the row
 # was settled by someone else, or put back for another attempt. Anything outside
 # this set means the caller was not mid-attempt, which is a bug worth a warning.
@@ -1213,9 +1214,7 @@ class PublishEngine:
                 platform_post.id,
             )
 
-    def _schedule_retry(
-        self, platform_post, error_msg, *, user_message, reason_text="", retry_at=None, outage=False
-    ):
+    def _schedule_retry(self, platform_post, error_msg, *, user_message, reason_text="", retry_at=None, outage=False):
         """Schedule a retry, honoring a provider's absolute reset time when given.
 
         ``outage`` keeps a post going past the normal retries, for failures that

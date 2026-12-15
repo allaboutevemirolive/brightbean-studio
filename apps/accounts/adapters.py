@@ -1,5 +1,6 @@
 from allauth.account.adapter import DefaultAccountAdapter
 from allauth.core.exceptions import ImmediateHttpResponse
+from allauth.mfa.adapter import DefaultMFAAdapter
 from allauth.socialaccount.adapter import DefaultSocialAccountAdapter
 from allauth.utils import build_absolute_uri
 from django.conf import settings
@@ -8,6 +9,7 @@ from django.shortcuts import redirect, render
 
 from apps.accounts.models import OAuthConnection
 from apps.accounts.signup_links import custom_signup_url, mark_invite_lapsed, signup_allowed
+from apps.common.encryption import decrypt_value, encrypt_value
 from apps.common.mail import transactional
 
 
@@ -58,6 +60,16 @@ def create_account_under_invitation(request, save):
         # differs from the invited address.
         accept_invitation(invitation, user, require_email_match=False)
     return user
+
+
+class MFAAdapter(DefaultMFAAdapter):
+    """Stores authenticator secrets encrypted, like every other credential here."""
+
+    def encrypt(self, text: str) -> str:
+        return encrypt_value(text)
+
+    def decrypt(self, encrypted_text: str) -> str:
+        return decrypt_value(encrypted_text)
 
 
 class AccountAdapter(DefaultAccountAdapter):

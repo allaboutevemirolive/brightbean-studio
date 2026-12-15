@@ -1,3 +1,4 @@
+from allauth.mfa.utils import is_mfa_enabled
 from django.contrib import messages
 from django.contrib.auth import logout, update_session_auth_hash
 from django.contrib.auth.decorators import login_required
@@ -76,6 +77,7 @@ def account_settings(request):
         {
             "settings_active": settings_active,
             "org_membership": org_membership,
+            "mfa_enabled": is_mfa_enabled(user),
         },
     )
 

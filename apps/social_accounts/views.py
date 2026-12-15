@@ -20,14 +20,14 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from django_ratelimit.decorators import ratelimit
 
-from apps.composer.safety import daily_limit, stop_account
 from apps.common.validators import is_safe_url as _is_safe_url
+from apps.composer.safety import daily_limit, stop_account
 from apps.credentials.models import PlatformCredential, derive_is_configured
 from apps.members.decorators import require_permission
 from providers.exceptions import QuotaExceededError
 
-from .error_messages import quota_connect_error
 from .archive import archive_account
+from .error_messages import quota_connect_error
 from .merge import MergeError, mark_duplicates, merge_accounts
 from .models import MastodonAppRegistration, PlatformVisibility, SocialAccount
 from .oauth_aliases import from_url_slug, redirect_uri_from_request, to_url_slug

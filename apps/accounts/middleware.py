@@ -11,6 +11,8 @@ AUTH_RATE_LIMITED_PATHS = (
     "/accounts/signup/",
     "/accounts/password/reset/",
     "/accounts/password/reset/key/",
+    "/accounts/2fa/authenticate/",
+    "/accounts/reauthenticate/",
 )
 
 # Rate limit: 10 POST requests per minute per IP for auth endpoints
@@ -22,6 +24,7 @@ EXEMPT_PATH_PREFIXES = (
     "/accounts/logout/",
     "/accounts/google/",
     "/accounts/3rdparty/",
+    "/accounts/oidc/",
     "/health/",
     "/static/",
     # Uploaded media, served by config/urls.py when SERVE_MEDIA is on. No view

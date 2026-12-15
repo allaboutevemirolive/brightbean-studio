@@ -12,9 +12,9 @@ from .meta_accounts import fetch_me_accounts, page_can_publish
 from .meta_comments import parse_graph_time
 from .meta_insights import fetch_insights_safe, parse_insights_response
 from .meta_messaging import (
-    enabled,
     build_send_payload,
     dm_extra,
+    enabled,
     merge_page_message_subscription,
     require_message_id,
     resolve_recipient_id,

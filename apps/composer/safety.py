@@ -37,7 +37,7 @@ def _platform_ceiling(account) -> int:
 def is_new_account(account) -> bool:
     connected = getattr(account, "connected_at", None)
     days = settings.SAFETY_NEW_ACCOUNT_DAYS
-    return bool(connected) and connected > timezone.now() - dt.timedelta(days=days)
+    return connected is not None and connected > timezone.now() - dt.timedelta(days=days)
 
 
 def daily_limit(account) -> int:

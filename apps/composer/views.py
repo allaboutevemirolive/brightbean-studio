@@ -42,7 +42,6 @@ from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
 from .forms import ContentCategoryForm, PostForm
 from .models import (
-    TrashedPost,
     ContentCategory,
     Feed,
     Idea,
@@ -54,6 +53,7 @@ from .models import (
     PostTemplate,
     PostVersion,
     Tag,
+    TrashedPost,
 )
 from .safety import csv_limit_warnings, schedule_warnings
 from .services import (
@@ -3832,10 +3832,8 @@ def _safety_rejection(request, workspace, post, post_id, action):
         (account, request.POST.get(f"override_caption_{account.id}", "").strip() or post.caption)
         for account in SocialAccount.objects.filter(workspace=workspace, id__in=ids).select_related("workspace")
     ]
-    if action == "schedule":
-        when = post.scheduled_at
-    else:
-        when = timezone.now() if action == "publish_now" else None
+    # A queued post's slot isn't known yet.
+    when = {"schedule": post.scheduled_at, "publish_now": timezone.now()}.get(action)
 
     warnings = schedule_warnings(workspace, targets, when, exclude_post_id=post_id)
     return JsonResponse({"warnings": warnings}, status=409) if warnings else None
@@ -3865,7 +3863,8 @@ def _csv_targets(connected, platforms_cell: str, accounts_cell: str):
     if not names:
         return [a for a in connected if a.platform in platforms], []
 
-    targets, unknown = [], []
+    targets: list = []
+    unknown: list[str] = []
     for name in names:
         matches = [
             a
@@ -3955,7 +3954,9 @@ def csv_preview(request, workspace_id):
                         row_errors.append(f"Platform '{p}' is not connected")
 
         # Validate named accounts
-        _targets, unknown = _csv_targets(connected, _csv_cell(row, mapping, "platforms"), _csv_cell(row, mapping, "account"))
+        _targets, unknown = _csv_targets(
+            connected, _csv_cell(row, mapping, "platforms"), _csv_cell(row, mapping, "account")
+        )
         row_errors.extend(f"No connected account called '{name}' on the row's platforms" for name in unknown)
 
         for url in _csv_media_urls(_csv_cell(row, mapping, "media_url")):

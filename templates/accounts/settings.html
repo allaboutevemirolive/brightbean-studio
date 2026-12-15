@@ -76,6 +76,16 @@
         <p class="text-sm" style="color: var(--text-secondary);">{{ user.email }}</p>
     </div>
 
+    <!-- Two-step sign-in -->
+    <div class="mb-10">
+        <label class="block text-sm font-semibold mb-2" style="color: var(--text-primary);">Two-step sign-in</label>
+        <p class="text-sm mb-3" style="color: var(--text-secondary);">
+            {% if mfa_enabled %}On. Signing in asks for a code from your authenticator app.{% else %}Off. Add a code from an authenticator app on top of your password.{% endif %}
+        </p>
+        <a href="{% url 'mfa_index' %}" class="btn-neutral inline-block px-5 py-2 text-sm font-medium rounded-full"
+           style="background: var(--neutral-100); color: var(--text-primary);">{% if mfa_enabled %}Manage{% else %}Set up{% endif %}</a>
+    </div>
+
     <!-- Password section -->
     <form method="POST" class="mb-10">
         {% csrf_token %}

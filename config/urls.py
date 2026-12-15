@@ -2,6 +2,7 @@ import logging
 import re
 from urllib.parse import urlsplit
 
+from allauth.account.decorators import secure_admin_login
 from django.conf import settings
 from django.contrib import admin
 from django.urls import include, path, re_path
@@ -12,6 +13,11 @@ from apps.api.api import api as agent_api
 from apps.oauth_server import views as oauth_views
 
 logger = logging.getLogger(__name__)
+
+# The admin's own login page takes a password alone, which would walk past
+# two-step sign-in; send it through the normal one.
+admin.autodiscover()
+admin.site.login = secure_admin_login(admin.site.login)  # type: ignore[method-assign]
 
 urlpatterns = [
     path("admin/", admin.site.urls),

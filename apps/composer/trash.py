@@ -38,16 +38,12 @@ def _collect(objects):
     for (field, _value), groups in collector.field_updates.items():
         for group in groups:
             for obj in group:
-                links.append(
-                    [obj._meta.label_lower, str(obj.pk), field.attname, str(getattr(obj, field.attname))]
-                )
+                links.append([obj._meta.label_lower, str(obj.pk), field.attname, str(getattr(obj, field.attname))])
     return instances, links
 
 
 def _youtube_rows(post) -> set:
-    return set(
-        PlatformPost.objects.filter(post=post, social_account__platform="youtube").values_list("pk", flat=True)
-    )
+    return set(PlatformPost.objects.filter(post=post, social_account__platform="youtube").values_list("pk", flat=True))
 
 
 def _move_to_trash(post, objects, *, user, whole_post: bool):

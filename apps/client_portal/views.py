@@ -2,6 +2,8 @@
 
 from collections import defaultdict
 
+from allauth.mfa.utils import is_mfa_enabled
+from django.contrib import messages
 from django.db.models import F, Prefetch
 from django.http import Http404, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
@@ -51,6 +53,10 @@ def magic_link_entry(request, token):
         user, workspace, is_valid = consume_magic_link(token)
         if not is_valid:
             return redirect("client_portal:magic_link_expired")
+        # A link in an email must not stand in for someone's second factor.
+        if is_mfa_enabled(user):
+            messages.info(request, "Your account uses two-step sign-in. Log in to continue.")
+            return redirect("account_login")
         create_portal_session(request, user, workspace)
         return redirect("client_portal:dashboard")
 

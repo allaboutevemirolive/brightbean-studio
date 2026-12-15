@@ -407,7 +407,7 @@ def _dispatch_chat(delivery: NotificationDelivery) -> None:
     """Send notification as a Telegram or Slack message."""
     notification = delivery.notification
     destination = destination_for(notification.user)
-    if not is_configured(destination, delivery.channel):
+    if destination is None or not is_configured(destination, delivery.channel):
         raise RuntimeError("No address is set for this channel any more")
 
     app_url = getattr(settings, "APP_URL", "").rstrip("/")
@@ -436,7 +436,7 @@ def _dispatch_webhook(delivery: NotificationDelivery) -> None:
     webhook_secret = getattr(settings, "WEBHOOK_SECRET", settings.SECRET_KEY)
     if not webhook_url:
         destination = destination_for(notification.user)
-        if not is_configured(destination, Channel.WEBHOOK):
+        if destination is None or not is_configured(destination, Channel.WEBHOOK):
             logger.info("No webhook URL for this notification, skipping webhook delivery")
             return
         webhook_url, webhook_secret = destination.webhook_url, destination.webhook_secret

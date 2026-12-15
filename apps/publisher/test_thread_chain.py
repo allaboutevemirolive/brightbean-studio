@@ -46,7 +46,9 @@ class FakeThreads:
         if url.endswith("/replies"):
             parent = url.split("/")[-2]
             replies = [
-                {"id": i, "text": t, "is_reply_owned_by_me": True} for i, t, reply_to in self.published if reply_to == parent
+                {"id": i, "text": t, "is_reply_owned_by_me": True}
+                for i, t, reply_to in self.published
+                if reply_to == parent
             ]
             return httpx.Response(200, json={"data": replies})
         if url.endswith("/me/threads"):

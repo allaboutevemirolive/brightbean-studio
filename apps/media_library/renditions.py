@@ -37,7 +37,7 @@ def _to_jpeg(source) -> bytes:
     from PIL import Image, ImageOps
 
     with open_image(source) as image:
-        upright = ImageOps.exif_transpose(image)
+        upright = ImageOps.exif_transpose(image) or image
         if upright.mode in ("RGBA", "LA") or (upright.mode == "P" and "transparency" in upright.info):
             # JPEG has no transparency; white is what a feed shows behind it.
             layered = upright.convert("RGBA")

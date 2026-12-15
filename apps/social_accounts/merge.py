@@ -5,6 +5,8 @@ the same person a different id under each app. Moving to a new app therefore add
 a second account beside the old one, which keeps every post and the dead login.
 """
 
+from typing import cast
+
 from django.db import models, transaction
 
 from .models import SocialAccount
@@ -111,15 +113,16 @@ def _move_relations(keep, fresh) -> None:
     for relation in SocialAccount._meta.related_objects:
         field = relation.field.name
         if relation.many_to_many:
-            for owner in relation.related_model._base_manager.filter(**{field: fresh}):
+            for owner in cast(type[models.Model], relation.related_model)._base_manager.filter(**{field: fresh}):
                 getattr(owner, field).add(keep)
             continue
-        model = relation.related_model
+        model = cast(type[models.Model], relation.related_model)
         uniques = _unique_sets(model, field)
         for row in model._base_manager.filter(**{field: fresh}):
             collides = any(
                 model._base_manager.filter(
-                    **{name: getattr(row, model._meta.get_field(name).attname) for name in fields if name != field},
+                    # For a foreign key this is the id, without loading the row.
+                    **{name: row.serializable_value(name) for name in fields if name != field},
                     **{field: keep},
                 ).exists()
                 for fields in uniques
@@ -132,12 +135,12 @@ def _move_relations(keep, fresh) -> None:
 def merge_accounts(keep: SocialAccount, fresh: SocialAccount) -> SocialAccount:
     """Give ``keep`` the connection held by ``fresh``, then delete ``fresh``."""
     locked = {
-        account.pk: account
-        for account in SocialAccount.objects.select_for_update().filter(pk__in=[keep.pk, fresh.pk])
+        account.pk: account for account in SocialAccount.objects.select_for_update().filter(pk__in=[keep.pk, fresh.pk])
     }
-    keep, fresh = locked.get(keep.pk), locked.get(fresh.pk)
-    if keep is None or fresh is None or not looks_like_same_account(keep, fresh):
+    older, newer = locked.get(keep.pk), locked.get(fresh.pk)
+    if older is None or newer is None or not looks_like_same_account(older, newer):
         raise MergeError("These accounts can no longer be merged.")
+    keep, fresh = older, newer
 
     _resolve_shared_posts(keep, fresh)
     _move_relations(keep, fresh)
