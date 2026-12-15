@@ -4,7 +4,7 @@ Toolbar: nav arrows + period + Today | view switcher + filters. Timezone sits by
 {% endcomment %}
 
 <div class="flex-1 flex flex-col min-h-0 -mx-3 sm:-mx-4 lg:-mx-6"
-     x-data="{ ...calendarApp({{ selected_channels|json_attr }}), showEventForm: false, viewOpen: false }"
+     x-data="{ ...calendarApp({{ selected_channels|json_attr }}, {{ active_filters.statuses|json_attr }}, {{ status_values|json_attr }}), showEventForm: false, viewOpen: false }"
      @calendar-refresh.window="htmx.trigger('#calendar-content', 'refresh')"
      data-keeps-channels
      hx-trigger="calendarRefresh from:body"
@@ -64,15 +64,29 @@ Toolbar: nav arrows + period + Today | view switcher + filters. Timezone sits by
 
         <!-- Right side: filter dropdowns -->
         <div class="cal-filters-scroll flex items-center gap-2 overflow-x-auto flex-nowrap" style="-webkit-overflow-scrolling: touch; scrollbar-width: none;">
-            <!-- Status filter -->
-            {% ui_select model="calendarFilters.status" options=status_choices onchange="reloadCalendar()" placeholder="All Posts" icon="status" %}
-
             <!-- Channels filter (multi-select) -->
             {% ui_select model="calendarFilters.channels" options=social_accounts multiple=True onchange="reloadCalendar()" placeholder="Channels" icon="channel" label_field="display_label" icon_field="platform" %}
 
             <!-- Tags filter -->
             {% ui_select model="calendarFilters.tag" options=all_tags onchange="reloadCalendar()" placeholder="Tags" icon="tag" %}
 
+            <!-- Timezone: shown as a short label; the menu lists every option -->
+            {% ui_select model="calendarFilters.tz" options=timezone_options onchange="reloadCalendar()" placeholder="Timezone" icon="clock" %}
+
+        </div>
+
+        <!-- Status chips: the legend and the status filter in one -->
+        <div class="basis-full flex flex-wrap items-center gap-1.5" role="group" aria-label="Show posts by status">
+            <template x-for="chip in statusChips" :key="chip.key">
+                <button type="button" @click="toggleStatus(chip)" :aria-pressed="chipOn(chip)"
+                        :class="chipOn(chip) ? 'bg-stone-100 border-stone-300 text-stone-800' : 'bg-white border-dashed border-stone-300 text-stone-400 hover:text-stone-600'"
+                        class="inline-flex items-center gap-1.5 h-6 px-2.5 rounded-full border text-[11px] font-medium transition-colors cursor-pointer">
+                    <span class="w-2 h-2 rounded-full flex-shrink-0" :style="`background:${chip.color}; opacity:${chipOn(chip) ? 1 : 0.35}`"></span>
+                    <span x-text="chip.label"></span>
+                </button>
+            </template>
+            <button type="button" x-show="statusFiltered" x-cloak @click="showAllStatuses()"
+                    class="h-6 px-2 text-[11px] font-semibold text-orange-600 hover:underline cursor-pointer">Show all</button>
         </div>
     </div>
 
@@ -98,24 +112,5 @@ Toolbar: nav arrows + period + Today | view switcher + filters. Timezone sits by
         {% else %}
             {% include "calendar/partials/month_grid.html" %}
         {% endif %}
-    </div>
-
-    <!-- Status legend -->
-    <div class="px-3 sm:px-4 lg:px-6 pt-4 lg:pt-6">
-        <div class="flex flex-wrap items-center gap-x-1.5 gap-y-2 text-[11px]">
-            <!-- Timezone: rarely changed, so it lives with the grid it affects -->
-            <div class="mr-auto flex items-center gap-2 text-stone-500">
-                <span>Times shown in</span>
-                {% ui_select model="calendarFilters.tz" options=timezone_options onchange="reloadCalendar()" placeholder="Timezone" icon="clock" %}
-            </div>
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#A8A29E"></span><span style="color:#57534E">Draft</span></span>
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#F97316"></span><span style="color:#C2410C">Pending Review</span></span>
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#14B8A6"></span><span style="color:#0F766E">Approved</span></span>
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#3B82F6"></span><span style="color:#1D4ED8">Scheduled</span></span>
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#6366F1"></span><span style="color:#4338CA">Publishing</span></span>
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#22C55E"></span><span style="color:#15803D">Published</span></span>
-            <!-- <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#EAB308"></span><span style="color:#A16207">Partially Published</span></span> -->
-            <span class="inline-flex items-center gap-1.5 px-2 py-1 rounded-md"><span class="w-3 h-3 rounded-full" style="background:#EF4444"></span><span style="color:#B91C1C">Failed</span></span>
-        </div>
     </div>
 </div>

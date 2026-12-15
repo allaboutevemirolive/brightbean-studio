@@ -514,19 +514,61 @@ document.addEventListener('htmx:configRequest', (e) => {
     if (channels.length) e.detail.parameters.channel = channels;
 });
 
-function calendarApp(initialChannels) {
+function calendarApp(initialChannels, initialStatuses, allStatuses) {
     return {
         activeView: '{{ view_type }}',
         draggedPlatformPostId: null,
         calendarFilters: {
-            status: '{{ active_filters.statuses.0|default:"" }}',
+            // Statuses to show. Empty means all of them.
+            statuses: initialStatuses || [],
             channels: initialChannels || [],
             tag: '{{ active_filters.tags.0|default:"" }}',
             tz: '{{ display_timezone|default:"UTC" }}',
         },
 
+        // The legend chips double as the status filter. A chip can cover more
+        // than one status (a post waiting on the client is still "pending").
+        allStatuses: allStatuses || [],
+        statusChips: [
+            {key: 'draft', label: 'Draft', color: '#A8A29E', statuses: ['draft']},
+            {key: 'pending', label: 'Pending review', color: '#F97316', statuses: ['pending_review', 'pending_client']},
+            {key: 'approved', label: 'Approved', color: '#14B8A6', statuses: ['approved']},
+            {key: 'scheduled', label: 'Scheduled', color: '#3B82F6', statuses: ['scheduled']},
+            {key: 'publishing', label: 'Publishing', color: '#6366F1', statuses: ['publishing']},
+            {key: 'published', label: 'Published', color: '#22C55E', statuses: ['published', 'partially_published']},
+            {key: 'failed', label: 'Failed', color: '#EF4444', statuses: ['failed']},
+        ],
+
+        chipOn(chip) {
+            const picked = this.calendarFilters.statuses;
+            return picked.length === 0 || chip.statuses.some(s => picked.includes(s));
+        },
+
+        get statusFiltered() { return this.calendarFilters.statuses.length > 0; },
+
+        toggleStatus(chip) {
+            const hidden = new Set(this.statusChips.filter(c => !this.chipOn(c)).map(c => c.key));
+            if (hidden.has(chip.key)) hidden.delete(chip.key); else hidden.add(chip.key);
+            if (hidden.size === 0) {
+                this.calendarFilters.statuses = [];
+            } else {
+                // "Everything except the hidden chips", so statuses without a
+                // chip (changes requested, on hold, ...) never drop out.
+                const drop = new Set(this.statusChips.filter(c => hidden.has(c.key)).flatMap(c => c.statuses));
+                this.calendarFilters.statuses = this.allStatuses.filter(v => !drop.has(v));
+            }
+            this.reloadCalendar();
+        },
+
+        showAllStatuses() {
+            this.calendarFilters.statuses = [];
+            this.reloadCalendar();
+        },
+
         withChannels(url) {
-            return url + this.calendarFilters.channels.map(c => '&channel=' + encodeURIComponent(c)).join('');
+            return url
+                + this.calendarFilters.channels.map(c => '&channel=' + encodeURIComponent(c)).join('')
+                + this.calendarFilters.statuses.map(s => '&status=' + encodeURIComponent(s)).join('');
         },
 
         reloadCalendar() {
@@ -538,11 +580,16 @@ function calendarApp(initialChannels) {
             params.set('mode', 'calendar');
             params.set('view', this.activeView);
             params.set('date', '{{ target_date|date:"Y-m-d" }}');
-            if (this.calendarFilters.status) params.set('status', this.calendarFilters.status);
+            this.calendarFilters.statuses.forEach(s => params.append('status', s));
             this.calendarFilters.channels.forEach(c => params.append('channel', c));
             if (this.calendarFilters.tag) params.set('tag', this.calendarFilters.tag);
             if (this.calendarFilters.tz) params.set('tz', this.calendarFilters.tz);
             {% if show_holidays %}params.set('holidays', '1');{% endif %}
+            // Keep the address bar in step, so a reload shows what you chose.
+            const here = new URL(window.location.href);
+            here.searchParams.delete('status');
+            this.calendarFilters.statuses.forEach(s => here.searchParams.append('status', s));
+            history.replaceState(history.state, '', here);
             bbKeepFilters(this.calendarFilters.channels, {mode: 'calendar', view: this.activeView});
             const url = '{% url "calendar:calendar" workspace_id=workspace.id %}?' + params.toString();
             htmx.ajax('GET', url, {target: '#calendar-content', swap: 'innerHTML'});

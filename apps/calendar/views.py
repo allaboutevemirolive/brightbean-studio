@@ -748,6 +748,7 @@ def calendar_view(request, workspace_id):
         "categories": categories,
         "active_filters": active_filters,
         "status_choices": Post.Status.choices,
+        "status_values": [value for value, _label in Post.Status.choices],
         "show_holidays": show_holidays,
         "is_today_in_view": is_today_in_view,
         **publish_ctx,
