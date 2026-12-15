@@ -1,5 +1,7 @@
 """Two-step sign-in, and what must not get around it."""
 
+import re
+
 import pytest
 from allauth.mfa.models import Authenticator
 from allauth.mfa.totp.internal.auth import (
@@ -111,3 +113,29 @@ def test_single_sign_on_appears_on_the_login_page_when_configured(client, settin
 
     assert "Log in with Acme portal" in page
     assert "/accounts/oidc/sso/login/" in page
+
+
+def _inputs(html: str) -> set[str]:
+    """Names of the form inputs on a page."""
+    return set(re.findall(r'<input[^>]*\bname="([^"]+)"', html))
+
+
+@pytest.mark.django_db
+def test_the_pages_submit_what_is_typed(client, user):
+    """Posting straight to the views can't tell that a template dropped a name."""
+    client.post(reverse("account_login"), {"login": user.email, "password": PASSWORD})
+    client.logout()
+    client.force_login(user)
+
+    reauth = client.get(reverse("account_reauthenticate")).content.decode()
+    assert "password" in _inputs(reauth)
+
+    client.post(reverse("account_reauthenticate"), {"password": PASSWORD})
+    activate = client.get(reverse("mfa_activate_totp")).content.decode()
+    assert "code" in _inputs(activate)
+
+    _enable_totp(user)
+    client.logout()
+    client.post(reverse("account_login"), {"login": user.email, "password": PASSWORD})
+    challenge = client.get(reverse("mfa_authenticate")).content.decode()
+    assert "code" in _inputs(challenge)
