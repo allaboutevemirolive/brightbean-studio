@@ -854,7 +854,9 @@ def _month_view_data(request, workspace, target_date, context):
     posts_by_date = defaultdict(list)
     for pp in platform_posts:
         if pp.effective_at:
-            posts_by_date[pp.effective_at.astimezone(display_tz).date()].append(pp)
+            local_at = pp.effective_at.astimezone(display_tz)
+            pp.local_at = local_at  # shown in the "+N more" popover
+            posts_by_date[local_at.date()].append(pp)
 
     # Holiday overlay
     holidays_by_date = {}
@@ -886,6 +888,8 @@ def _month_view_data(request, workspace, target_date, context):
                     "is_today": day == today,
                     "is_past": day < today,
                     "posts": day_posts[:3],
+                    # Full list only for crowded days; feeds the "+N more" popover.
+                    "all_posts": day_posts if len(day_posts) > 3 else [],
                     "total_posts": len(day_posts),
                     "overflow": max(0, len(day_posts) - 3),
                     "holidays": day_holidays,

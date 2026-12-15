@@ -85,6 +85,18 @@
         color: #44403C;
     }
     .cal-day.past .day-num { color: #78716C; }
+    .cal-day .day-link:hover .day-num { text-decoration: underline; text-underline-offset: 3px; }
+
+    /* Status dot in the "+N more" popover rows */
+    .status-dot { width: 7px; height: 7px; border-radius: 50%; flex-shrink: 0; background: #A8A29E; }
+    .status-dot-pending_review, .status-dot-pending_client, .status-dot-changes_requested { background: #F97316; }
+    .status-dot-scheduled { background: #3B82F6; }
+    .status-dot-published { background: #22C55E; }
+    .status-dot-approved { background: #14B8A6; }
+    .status-dot-publishing { background: #6366F1; }
+    .status-dot-partially_published { background: #EAB308; }
+    .status-dot-failed, .status-dot-rejected { background: #EF4444; }
+    .status-dot-on_hold { background: #8B5CF6; }
     .cal-day.today .day-num {
         background: #F97316; color: white;
     }
