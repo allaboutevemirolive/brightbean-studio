@@ -6,6 +6,10 @@
             <h1 style="font-size: 1.5rem; font-weight: 600; color: var(--neutral-900); letter-spacing: -0.01em;">Analytics</h1>
             <p style="font-size: 0.8125rem; color: var(--text-tertiary); margin-top: 2px;">Performance across your connected channels.</p>
         </div>
+        <div style="display: flex; gap: 8px;">
+            <a href="{% url 'analytics:compare' workspace_id=workspace.id %}" class="btn-outline" style="padding: 7px 14px; width: auto;">Compare posts</a>
+            <a href="{% url 'analytics:export' workspace_id=workspace.id %}?account={{ active_account.id }}" class="btn-outline" style="padding: 7px 14px; width: auto;" title="The last 14 days of this account">Export CSV</a>
+        </div>
     </div>
 
     {# Control row #}

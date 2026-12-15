@@ -8,22 +8,26 @@ post-detail drawer fetch.
 
 from __future__ import annotations
 
+import contextlib
 import json
 import logging
+import uuid
+from datetime import date, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
 from django.http import Http404, HttpRequest, HttpResponse
 from django.shortcuts import get_object_or_404, redirect, render
+from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from apps.composer.models import PlatformPost
+from apps.composer.models import PlatformPost, Tag
 from apps.members.decorators import require_permission
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import AnalyticsPlatformConfig, SocialAccount
 from apps.workspaces.models import Workspace
 
-from . import services
+from . import compare, services
 from .metrics import PLATFORM_COLOR, PLATFORM_PRIMARY
 
 logger = logging.getLogger(__name__)
@@ -134,6 +138,84 @@ def analytics_index(request: HttpRequest, workspace_id) -> HttpResponse:
     target = _preferred_account(accounts)
 
     return redirect(reverse("analytics:account", kwargs={"workspace_id": workspace.id, "account_id": target.id}))
+
+
+def _parse_date(value: str | None, default: date) -> date:
+    try:
+        return date.fromisoformat(value or "")
+    except ValueError:
+        return default
+
+
+def _comparison_query(request: HttpRequest) -> dict:
+    """The filters shared by the comparison page and the export."""
+    today = timezone.localdate()
+    accounts = []
+    for raw in request.GET.getlist("account"):
+        with contextlib.suppress(ValueError):
+            accounts.append(str(uuid.UUID(raw)))
+    at = request.GET.get("at", "")
+    return {
+        "since": _parse_date(request.GET.get("since"), today - timedelta(days=13)),
+        "until": _parse_date(request.GET.get("until"), today),
+        "accounts": accounts,
+        "tags": request.GET.getlist("tag"),
+        "by": "tag" if request.GET.get("by") == "tag" else "day",
+        "at": int(at) if at in ("24", "48") else None,
+        # On unless the submitted form had the box unticked.
+        "exclude_own": "own" in request.GET if "since" in request.GET else True,
+    }
+
+
+def _comparison_rows(workspace, query: dict) -> list[dict]:
+    posts = compare.published_posts(
+        workspace, since=query["since"], until=query["until"], account_ids=query["accounts"]
+    )
+    return compare.post_rows(workspace, posts, exclude_own=query["exclude_own"], at_hours=query["at"])
+
+
+@login_required
+@require_permission("view_analytics")
+@require_GET
+def compare_posts(request: HttpRequest, workspace_id) -> HttpResponse:
+    """Side-by-side totals for posts grouped by publish day or by tag."""
+    workspace = _get_workspace(request, workspace_id)
+    query = _comparison_query(request)
+    rows = _comparison_rows(workspace, query)
+    return render(
+        request,
+        "analytics/compare.html",
+        {
+            "workspace": workspace,
+            "query": query,
+            "groups": compare.group_rows(rows, by=query["by"], tags=query["tags"]),
+            "post_count": len(rows),
+            "account_choices": SocialAccount.objects.filter(workspace=workspace)
+            .exclude(platform="youtube")
+            .order_by("platform", "account_name"),
+            "tag_choices": Tag.objects.for_workspace(workspace.id).values_list("name", flat=True),
+            "export_query": request.GET.urlencode(),
+        },
+    )
+
+
+@login_required
+@require_permission("view_analytics")
+@require_GET
+def export_csv(request: HttpRequest, workspace_id) -> HttpResponse:
+    """Per-post figures (or their first hours, ``?data=hourly``) as CSV."""
+    workspace = _get_workspace(request, workspace_id)
+    query = _comparison_query(request)
+    rows = _comparison_rows(workspace, query)
+    if query["tags"]:
+        rows = [row for row in rows if set(query["tags"]) & set(row["tags"])]
+
+    hourly = request.GET.get("data") == "hourly"
+    response = HttpResponse(content_type="text/csv; charset=utf-8")
+    name = f"posts{'-hourly' if hourly else ''}-{query['since']}-to-{query['until']}.csv"
+    response["Content-Disposition"] = f'attachment; filename="{name}"'
+    (compare.write_hourly_csv if hourly else compare.write_posts_csv)(response, rows)
+    return response
 
 
 @login_required

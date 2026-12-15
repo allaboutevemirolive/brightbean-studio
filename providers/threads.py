@@ -8,7 +8,7 @@ from datetime import datetime
 from urllib.parse import urlencode
 
 from .base import SocialProvider
-from .exceptions import OAuthError, PublishError
+from .exceptions import OAuthError, ProviderError, PublishError
 from .recent_posts import comparable_text, match_recent_post
 from .types import (
     AccountProfile,
@@ -538,6 +538,20 @@ class ThreadsProvider(SocialProvider):
     # Analytics
     # ------------------------------------------------------------------
 
+    def _count_own_replies(self, access_token: str, post_id: str) -> int:
+        """How many of the direct replies are the account's own; 0 if unreadable."""
+        try:
+            resp = self._request(
+                "GET",
+                f"{API_BASE}/{post_id}/replies",
+                access_token=access_token,
+                params={"fields": "id,is_reply_owned_by_me", "limit": 100},
+            )
+            return sum(1 for reply in resp.json().get("data", []) if reply.get("is_reply_owned_by_me"))
+        except ProviderError:
+            logger.info("Threads replies unavailable for post %s", post_id)
+            return 0
+
     def get_post_metrics(self, access_token: str, post_id: str) -> PostMetrics:
         resp = self._request(
             "GET",
@@ -557,6 +571,8 @@ class ThreadsProvider(SocialProvider):
             if values:
                 metrics[name] = values[0].get("value", 0)
 
+        own_replies = self._count_own_replies(access_token, post_id) if metrics.get("replies") else 0
+
         return PostMetrics(
             impressions=metrics.get("views", 0),
             likes=metrics.get("likes", 0),
@@ -570,6 +586,7 @@ class ThreadsProvider(SocialProvider):
             ),
             extra={
                 "quotes": metrics.get("quotes", 0),
+                "own_replies": own_replies,
                 "raw": data,
             },
         )

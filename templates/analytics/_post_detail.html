@@ -47,6 +47,28 @@
         </div>
         {% endfor %}
     </div>
+
+    {% if first_hours.rows %}
+    <div style="font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--text-ghost); margin: 18px 0 10px;">First hours</div>
+    <div style="max-height: 240px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-lg);">
+        <table class="a-mono" style="width: 100%; font-size: 0.75rem; border-collapse: collapse;">
+            <thead>
+                <tr style="text-align: right; color: var(--text-tertiary);">
+                    <th style="padding: 6px 10px; text-align: left;">After</th>
+                    {% for label in metric_labels %}<th style="padding: 6px 10px;">{{ label }}</th>{% endfor %}
+                </tr>
+            </thead>
+            <tbody>
+                {% for row in first_hours.rows %}
+                <tr style="text-align: right; border-top: 1px solid var(--neutral-100);">
+                    <td style="padding: 5px 10px; text-align: left;">{{ row.hour }}h</td>
+                    {% for value in row.values %}<td style="padding: 5px 10px;">{% if value is None %}–{% else %}{{ value|floatformat:0 }}{% endif %}</td>{% endfor %}
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+    {% endif %}
 </div>
 
 <div style="padding: 14px 20px; border-top: 1px solid var(--neutral-100); display: flex; gap: 10px; flex-shrink: 0;">

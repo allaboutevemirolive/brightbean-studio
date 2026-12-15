@@ -178,6 +178,10 @@ _POST_FIELD_OVERRIDES: dict[str, dict[str, str]] = {
 # ``_GENERIC_POST_EXTRA_KEYS`` below; per-platform overrides handle the
 # vocabulary that providers actually use.
 _POST_EXTRA_OVERRIDES: dict[str, dict[str, str]] = {
+    "threads": {
+        # Replies the account wrote itself, so comparisons can leave them out.
+        "own_replies": "own_replies",
+    },
     "pinterest": {
         # providers/pinterest.py:328 stores Pinterest's OUTBOUND_CLICK under
         # ``outbound_clicks`` in extra; the catalog metric key is ``outbound``.
@@ -582,7 +586,23 @@ def _write_post_snapshot(
             defaults={"value": value, "raw": raw or {}, "errors": errors or {}},
         )
         count += 1
+    _write_hourly_points(post, metric_values)
     return count
+
+
+def _write_hourly_points(post, metric_values: dict[str, float]) -> None:
+    """Keep this reading under "hours since publishing" while the post is fresh."""
+    from .models import PostInsightsHourly
+
+    if not post.published_at:
+        return
+    hour = int((timezone.now() - post.published_at).total_seconds() // 3600)
+    if not 0 <= hour <= PostInsightsHourly.FIRST_HOURS:
+        return
+    for key, value in metric_values.items():
+        PostInsightsHourly.objects.update_or_create(
+            platform_post=post, metric_key=key, hour=hour, defaults={"value": value}
+        )
 
 
 # ---------------------------------------------------------------------------

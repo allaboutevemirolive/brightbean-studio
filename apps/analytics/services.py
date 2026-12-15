@@ -694,6 +694,8 @@ def post_detail(post: PlatformPost) -> dict[str, Any]:
     :func:`apps.analytics.freshness.post_freshness`) don't have to issue
     a separate ``Max`` aggregate query.
     """
+    from .compare import first_hours
+
     account = post.social_account
     metrics = post_metrics_for(account.platform)
     stats = _latest_post_stats([post.id], metrics).get(post.id, {})
@@ -707,6 +709,8 @@ def post_detail(post: PlatformPost) -> dict[str, Any]:
         "media_kind": _media_kind(post),
         "media_preview": _first_media_preview(post),
         "captured_at": max_captured,
+        "first_hours": first_hours(post, metrics),
+        "metric_labels": [_label(m) for m in metrics],
         "metric_tiles": [
             {
                 "key": m,

@@ -91,6 +91,35 @@ class PostInsightsSnapshot(models.Model):
         return f"{self.platform_post_id} · {self.metric_key} · {self.date} = {self.value}"
 
 
+class PostInsightsHourly(models.Model):
+    """A post's cumulative figures through its first hours.
+
+    ``PostInsightsSnapshot`` keeps one value a day, which hides how a post did
+    in the hours that decide it. Written for the first 48 hours only, and never
+    for YouTube.
+    """
+
+    FIRST_HOURS = 48
+
+    platform_post = models.ForeignKey(
+        "composer.PlatformPost",
+        on_delete=models.CASCADE,
+        related_name="hourly_insights",
+    )
+    metric_key = models.CharField(max_length=40)
+    # Whole hours since the post was published.
+    hour = models.PositiveSmallIntegerField()
+    value = models.FloatField(default=0.0)
+    captured_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        db_table = "analytics_post_insights_hourly"
+        unique_together = [("platform_post", "metric_key", "hour")]
+
+    def __str__(self) -> str:
+        return f"{self.platform_post_id} · {self.metric_key} · +{self.hour}h = {self.value}"
+
+
 class ProviderQuotaBlock(models.Model):
     """A platform API quota we know is spent, and when it comes back.
 
