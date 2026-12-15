@@ -849,3 +849,38 @@ class Feed(models.Model):
 
     def __str__(self):
         return self.name
+
+
+class TrashedPost(models.Model):
+    """A deleted post, or some of its channels, restorable for a while.
+
+    See ``apps.composer.trash``.
+    """
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    workspace = models.ForeignKey("workspaces.Workspace", on_delete=models.CASCADE, related_name="trashed_posts")
+    post_id = models.UUIDField(db_index=True)
+    author = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    deleted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.SET_NULL, null=True, blank=True, related_name="+"
+    )
+    # False when only some channels were removed and the post itself stayed.
+    whole_post = models.BooleanField(default=True)
+    summary = models.CharField(max_length=200, blank=True, default="")
+    account_ids = models.JSONField(default=list, blank=True)
+    # Media the trashed rows use, so the orphan sweep leaves it alone.
+    asset_ids = models.JSONField(default=list, blank=True)
+    snapshot = models.TextField()
+    links = models.JSONField(default=list, blank=True)
+    deleted_at = models.DateTimeField(auto_now_add=True, db_index=True)
+
+    objects = WorkspaceScopedManager()
+
+    class Meta:
+        db_table = "composer_trashed_post"
+        ordering = ["-deleted_at"]
+
+    def __str__(self):
+        return f"Trashed post {self.post_id}"

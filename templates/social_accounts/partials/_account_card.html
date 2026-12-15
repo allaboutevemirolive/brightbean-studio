@@ -28,7 +28,11 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             <p class="text-xs text-stone-500 truncate">@{{ account.account_handle|cut:"@" }}</p>
             {% endif %}
             <div class="flex items-center gap-3 mt-2">
+                {% if account.archived_at %}
+                <span class="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-stone-100 text-stone-600">Disconnected &middot; history kept</span>
+                {% else %}
                 {% include "social_accounts/partials/_status_badge.html" with status=account.connection_status error=account.last_error %}
+                {% endif %}
                 {% if account.follower_count %}
                 <span class="text-xs text-stone-400">{{ account.follower_count|format_number }} {% if account.platform == "youtube" %}subscribers{% else %}followers{% endif %}</span>
                 {% endif %}
@@ -92,8 +96,10 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                 <p class="text-xs text-stone-500 mb-3">
                     {% if account.platform == "youtube" %}
                     YouTube data, analytics and copied comments are deleted immediately, including notification copies. Your original uploads and posts shared with other channels stay.
+                    {% elif account.archived_at %}
+                    Its analytics, inbox messages and posts made only for it are deleted from BrightBean. Posts shared with other channels stay. This can't be undone.
                     {% else %}
-                    Its analytics, inbox messages and posts made only for it are deleted from BrightBean. Posts shared with other channels stay.
+                    Scheduled posts become drafts. Untick the box below and its analytics, inbox messages and posts made only for it are deleted from BrightBean. Posts shared with other channels stay.
                     {% endif %}
                 </p>
                 <div class="flex gap-2 justify-end">
@@ -107,6 +113,12 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
                           @submit="disconnecting = true"
                           @htmx:after-request.camel="disconnecting = false">
                         {% csrf_token %}
+                        {% if account.platform != "youtube" and not account.archived_at %}
+                        <label class="mb-2 flex items-center gap-1.5 text-xs text-stone-700">
+                            <input type="checkbox" name="keep_history" value="1" checked>
+                            Keep its posts and analytics
+                        </label>
+                        {% endif %}
                         <button type="submit" :disabled="disconnecting" class="inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-semibold text-white bg-red-500 rounded-full hover:bg-red-600 transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed">
                             <svg x-show="disconnecting" class="animate-spin h-3 w-3" xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24"><circle class="opacity-25" cx="12" cy="12" r="10" stroke="currentColor" stroke-width="4"></circle><path class="opacity-75" fill="currentColor" d="M4 12a8 8 0 018-8V0C5.373 0 0 5.373 0 12h4z"></path></svg>
                             <span x-text="disconnecting ? 'Disconnecting…' : 'Disconnect'">Disconnect</span>
@@ -229,6 +241,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
     {% endif %}
     {% endwith %}
 
+    {% if not account.archived_at %}
     <!-- Posting safety -->
     <div class="border-t border-stone-100 mt-4 pt-3 flex flex-wrap items-center justify-between gap-2">
         <form method="post" action="{% url 'social_accounts:daily_limit' workspace_id=workspace_id account_id=account.id %}" class="flex items-center gap-2">
@@ -250,6 +263,7 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
             </form>
         </div>
     </div>
+    {% endif %}
 
     <!-- Posting Schedule -->
     {% if account.connection_status == "connected" %}

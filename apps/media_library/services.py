@@ -832,8 +832,20 @@ def _fk_referenced_asset_ids():
 def _json_referenced_asset_ids():
     """Collect all asset IDs embedded in JSON fields."""
     if connection.vendor == "postgresql":
-        return _json_referenced_asset_ids_postgres()
-    return _json_referenced_asset_ids_python()
+        referenced = _json_referenced_asset_ids_postgres()
+    else:
+        referenced = _json_referenced_asset_ids_python()
+    return referenced | _trashed_asset_ids()
+
+
+def _trashed_asset_ids():
+    """Media a trashed post would need again if restored."""
+    from apps.composer.models import TrashedPost
+
+    found = set()
+    for ids in TrashedPost.objects.values_list("asset_ids", flat=True).iterator():
+        found.update(filter(None, (_to_uuid(value) for value in ids)))
+    return found
 
 
 def _json_referenced_asset_ids_postgres():

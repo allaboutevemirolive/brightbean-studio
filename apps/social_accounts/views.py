@@ -27,6 +27,7 @@ from apps.members.decorators import require_permission
 from providers.exceptions import QuotaExceededError
 
 from .error_messages import quota_connect_error
+from .archive import archive_account
 from .merge import MergeError, mark_duplicates, merge_accounts
 from .models import MastodonAppRegistration, PlatformVisibility, SocialAccount
 from .oauth_aliases import from_url_slug, redirect_uri_from_request, to_url_slug
@@ -970,6 +971,14 @@ def disconnect(request, workspace_id, account_id):
             account,
         )
 
+    if request.POST.get("keep_history"):
+        archive_account(account)
+        account.refresh_from_db()
+        messages.success(request, f"Disconnected {account.display_label}. Its posts and analytics are kept.")
+        if request.headers.get("HX-Request"):
+            return _render_account_card(request, account, workspace_id)
+        return redirect("social_accounts:list", workspace_id=workspace_id)
+
     # Delete posts that ONLY target this account (will be fully orphaned).
     # Multi-platform posts keep their other PlatformPost targets via cascade.
     from django.db.models import Count
@@ -1143,6 +1152,7 @@ def _create_or_update_account(
             "webhook_target_id": webhook_target_id or "",
             "messaging_access": messaging_access,
             "connection_status": SocialAccount.ConnectionStatus.CONNECTED,
+            "archived_at": None,
             "last_error": "",
             # Fresh OAuth grant invalidates any prior analytics-scope failure.
             "analytics_needs_reconnect": False,

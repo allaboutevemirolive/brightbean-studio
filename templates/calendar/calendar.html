@@ -385,7 +385,7 @@ ticked (see the `sel` Alpine store).{% endcomment %}
             <h3 class="text-base font-bold text-stone-900" x-text="confirmAction === 'delete' ? 'Delete posts?' : 'Publish now?'"></h3>
             <p class="text-sm text-stone-500 mt-1 leading-relaxed"
                x-text="confirmAction === 'delete'
-                   ? ('Permanently delete ' + $store.sel.count + ' selected post' + ($store.sel.count === 1 ? '' : 's') + '. This can\'t be undone.')
+                   ? ('Move ' + $store.sel.count + ' selected post' + ($store.sel.count === 1 ? '' : 's') + ' to Trash. You can restore from there for 30 days.')
                    : ('Publish ' + $store.sel.count + ' selected post' + ($store.sel.count === 1 ? '' : 's') + ' now — they go out on their platforms shortly.')"></p>
             <div class="flex gap-2 mt-5">
                 <button @click="confirmAction = null" class="flex-1 px-4 py-2 text-sm font-semibold rounded-full border border-stone-200 text-stone-600 hover:bg-stone-50 transition-colors">Cancel</button>

@@ -1,0 +1,49 @@
+{% extends "base.html" %}
+
+{% block title %}Trash - {{ workspace.name }} - Brightbean{% endblock %}
+{% block page_title %}Trash{% endblock %}
+
+{% block content %}
+<div class="max-w-4xl">
+    <div class="mb-6">
+        <h2 class="text-lg font-semibold text-stone-900">Trash</h2>
+        <p class="text-sm text-stone-500 mt-0.5">Deleted posts can be restored for 30 days. A restored post that was scheduled comes back as a draft.</p>
+    </div>
+
+    {% if items %}
+    <div class="space-y-3">
+        {% for item in items %}
+        <div class="bg-white border border-stone-200 rounded-xl p-4 flex flex-wrap items-start gap-4">
+            <div class="flex-1 min-w-0">
+                <p class="text-sm text-stone-700 line-clamp-2">{{ item.summary|default:"(No caption)" }}</p>
+                <p class="mt-1 text-xs text-stone-400">
+                    {% if not item.whole_post %}Channels only &middot; {% endif %}
+                    {% for account in item.accounts %}{{ account.display_label }}{% if not forloop.last %}, {% endif %}{% endfor %}
+                    {% if item.accounts %}&middot;{% endif %}
+                    deleted {{ item.deleted_at|date:"j M, H:i" }}{% if item.deleted_by %} by {{ item.deleted_by.display_name }}{% endif %}
+                    &middot; kept until {{ item.expires_at|date:"j M" }}
+                </p>
+            </div>
+            {% if item.can_change %}
+            <div class="flex items-center gap-2" x-data="{ confirmDelete: false }">
+                <form method="post" action="{% url 'composer:trash_restore' workspace_id=workspace.id item_id=item.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100 cursor-pointer">Restore</button>
+                </form>
+                <button type="button" x-show="!confirmDelete" @click="confirmDelete = true" class="px-3 py-1.5 text-xs font-semibold text-stone-500 rounded-full hover:bg-stone-100 cursor-pointer">Delete for good</button>
+                <form method="post" x-show="confirmDelete" x-cloak action="{% url 'composer:trash_delete' workspace_id=workspace.id item_id=item.id %}">
+                    {% csrf_token %}
+                    <button type="submit" class="px-3 py-1.5 text-xs font-semibold text-white bg-red-500 rounded-full hover:bg-red-600 cursor-pointer">Yes, delete</button>
+                </form>
+            </div>
+            {% endif %}
+        </div>
+        {% endfor %}
+    </div>
+    {% else %}
+    <div class="text-center py-20 px-6">
+        <p class="text-sm font-medium text-stone-500">The trash is empty</p>
+    </div>
+    {% endif %}
+</div>
+{% endblock %}

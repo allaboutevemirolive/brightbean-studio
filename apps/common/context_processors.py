@@ -59,7 +59,9 @@ def sidebar_context(request):
                     SocialAccount.ConnectionStatus.DISCONNECTED,
                     SocialAccount.ConnectionStatus.ERROR,
                     SocialAccount.ConnectionStatus.TOKEN_EXPIRING,
-                ]
+                ],
+                # Disconnected on purpose with history kept: nothing to fix.
+                archived_at__isnull=True,
             )
             .order_by("platform", "account_name")
         )

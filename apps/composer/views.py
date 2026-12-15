@@ -12,6 +12,7 @@ from urllib.parse import urljoin
 import httpx
 from dateutil import parser as date_parser
 from django.conf import settings
+from django.contrib import messages
 from django.contrib.auth.decorators import login_required
 from django.core.cache import cache, caches
 from django.core.exceptions import PermissionDenied, SuspiciousOperation, ValidationError
@@ -41,6 +42,7 @@ from providers.tiktok import VALID_PRIVACY_LEVELS as TIKTOK_PRIVACY_LEVELS
 
 from .forms import ContentCategoryForm, PostForm
 from .models import (
+    TrashedPost,
     ContentCategory,
     Feed,
     Idea,
@@ -65,6 +67,8 @@ from .services import (
 )
 from .status import READONLY_STATUSES, derive_post_status
 from .tasks import attach_imported_media
+from .trash import RETENTION as TRASH_RETENTION
+from .trash import RestoreError, restore, trash_platform_posts, trash_post
 
 logger = logging.getLogger(__name__)
 
@@ -2724,17 +2728,68 @@ def post_delete(request, workspace_id, post_id):
         return HttpResponse("Invalid account.", status=400)
     if account_id:
         pp = get_object_or_404(PlatformPost, post=post, social_account_id=account_id)
-        pp.delete()
-        # If no platform posts remain, clean up the parent post too.
-        if not post.platform_posts.exists():
-            post.delete()
+        # Takes the whole post if this was its last channel.
+        trash_platform_posts(post, [pp], user=request.user)
     else:
-        post.delete()
+        trash_post(post, user=request.user)
 
     return HttpResponse(
         status=204,
         headers={"HX-Trigger": "postChanged"},
     )
+
+
+def _can_touch_trash(request, item) -> bool:
+    perms = membership_permissions(request)
+    if not perms.get("create_posts", False):
+        return False
+    return item.author_id == request.user.id or perms.get("edit_others_posts", False)
+
+
+@login_required
+@require_permission("create_posts")
+@require_GET
+def trash_list(request, workspace_id):
+    """Deleted posts that can still be restored."""
+    workspace = _get_workspace(request, workspace_id)
+    items = list(TrashedPost.objects.for_workspace(workspace.id).select_related("deleted_by")[:200])
+    accounts = {str(a.id): a for a in SocialAccount.objects.for_workspace(workspace.id)}
+    for item in items:
+        item.accounts = [accounts[i] for i in item.account_ids if i in accounts]
+        item.expires_at = item.deleted_at + TRASH_RETENTION
+        item.can_change = _can_touch_trash(request, item)
+    return render(request, "composer/trash.html", {"workspace": workspace, "items": items})
+
+
+@login_required
+@require_permission("create_posts")
+@require_POST
+def trash_restore(request, workspace_id, item_id):
+    workspace = _get_workspace(request, workspace_id)
+    item = get_object_or_404(TrashedPost.objects.for_workspace(workspace.id), id=item_id)
+    if not _can_touch_trash(request, item):
+        raise PermissionDenied("You do not have permission to restore this post.")
+    try:
+        restore(item)
+    except RestoreError as exc:
+        messages.error(request, str(exc))
+    else:
+        messages.success(request, "Restored. Anything that was scheduled is now a draft; schedule it again.")
+    return redirect("composer:trash", workspace_id=workspace.id)
+
+
+@login_required
+@require_permission("create_posts")
+@require_POST
+def trash_delete(request, workspace_id, item_id):
+    """Remove an item from the trash for good."""
+    workspace = _get_workspace(request, workspace_id)
+    item = get_object_or_404(TrashedPost.objects.for_workspace(workspace.id), id=item_id)
+    if not _can_touch_trash(request, item):
+        raise PermissionDenied("You do not have permission to delete this post.")
+    item.delete()
+    messages.success(request, "Deleted for good.")
+    return redirect("composer:trash", workspace_id=workspace.id)
 
 
 @login_required

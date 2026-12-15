@@ -137,6 +137,9 @@ def purge_connection(account, *, check_generation=False):
         return
     current.youtube_data_generation += 1
     current.save(update_fields=["youtube_data_generation"])
+    from apps.composer.trash import forget_account
+
+    forget_account(current.pk)
     # The pre-delete signal removes notification copies, jobs and revokes.
     # FK cascades remove report caches, snapshots, comments and API profiles.
     current.delete()

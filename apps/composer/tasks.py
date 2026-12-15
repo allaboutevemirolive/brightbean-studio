@@ -69,6 +69,16 @@ def attach_imported_media(post_id: str, urls: list, schedule_ids: list, user_id:
         _tell_importer(user, post, problems)
 
 
+@background(schedule=0)
+def purge_trash():
+    """Delete trashed posts whose retention has passed. Runs daily."""
+    from .trash import purge_expired
+
+    count = purge_expired()
+    if count:
+        logger.info("Purged %d expired trashed posts", count)
+
+
 def _tell_importer(user, post, problems: list[str]) -> None:
     from apps.notifications.engine import notify
     from apps.notifications.models import EventType

@@ -19,6 +19,10 @@ urlpatterns = [
     path("ideas/groups/create/", views.idea_group_create, name="idea_group_create"),
     path("ideas/groups/<uuid:group_id>/delete/", views.idea_group_delete, name="idea_group_delete"),
     path("ideas/groups/reorder/", views.idea_group_reorder, name="idea_group_reorder"),
+    # Trash
+    path("trash/", views.trash_list, name="trash"),
+    path("trash/<uuid:item_id>/restore/", views.trash_restore, name="trash_restore"),
+    path("trash/<uuid:item_id>/delete/", views.trash_delete, name="trash_delete"),
     # Composer page
     path("compose/", views.compose, name="compose"),
     path("compose/<uuid:post_id>/", views.compose, name="compose_edit"),

@@ -27,6 +27,7 @@ _CONNECTION_FIELDS = (
     "messaging_access",
     "missing_scopes",
     "connection_status",
+    "archived_at",
     "last_error",
     "last_error_reason",
     "last_error_advice",

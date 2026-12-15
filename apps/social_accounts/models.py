@@ -123,6 +123,9 @@ class SocialAccount(models.Model):
     last_error_advice = models.CharField(max_length=300, blank=True, default="", db_default="")
 
     connected_at = models.DateTimeField(auto_now_add=True)
+    # Set when disconnected with its history kept: no credentials, nothing
+    # scheduled, but posts and analytics stay. Cleared by reconnecting.
+    archived_at = models.DateTimeField(blank=True, null=True)
     youtube_authorized_by = models.ForeignKey(
         settings.AUTH_USER_MODEL,
         null=True,

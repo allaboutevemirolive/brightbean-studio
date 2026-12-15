@@ -16,6 +16,7 @@ from django.views.decorators.http import require_POST
 
 from apps.common.validators import is_valid_hex_color
 from apps.composer.models import ContentCategory, PlatformPost, Post
+from apps.composer.trash import trash_platform_posts
 from apps.members.decorators import can_edit_post, membership_permissions, require_permission, require_post_edit
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import SocialAccount
@@ -1415,10 +1416,16 @@ def bulk_platform_action(request, workspace_id):
     with transaction.atomic():
         if action == "delete":
             deletable = [pp for pp in pps if pp.status not in PlatformPost.PROTECTED_STATUSES]
+            by_post: dict = {}
             for pp in deletable:
                 affected.add(pp.post_id)
                 touched.append((pp, None))
-            PlatformPost.objects.filter(id__in=[pp.id for pp in deletable]).delete()
+                by_post.setdefault(pp.post_id, []).append(pp)
+            # Queue entries are tidied from ``touched`` before the rows go.
+            _sync_queue_entries(touched)
+            for post in Post.objects.filter(id__in=by_post, workspace=workspace):
+                trash_platform_posts(post, by_post[post.id], user=request.user)
+            touched = []
             count = len(deletable)
         elif action == "draft":
             # Unschedule: back to draft and drop the time.
