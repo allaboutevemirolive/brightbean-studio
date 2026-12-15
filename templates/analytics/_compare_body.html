@@ -1,0 +1,64 @@
+{% load humanize %}
+<div id="analytics-compare-body">
+    <p class="a-calc-note" style="padding: 10px 16px 0;">
+        {{ post_count }} post{{ post_count|pluralize }} &middot; last {{ days }} days &middot;
+        {% if scope == "all" %}all channels (YouTube is not included){% else %}this channel{% endif %}
+    </p>
+
+    {% if groups %}
+        {% if no_figures %}
+        <div role="status" style="margin: 10px 16px 0; padding: 10px 14px; border-radius: var(--radius-lg); background: var(--warning-50); border: 1px solid var(--warning-500); font-size: 0.8125rem; color: var(--text-secondary);">
+            <strong style="color: var(--warning-700);">No figures yet.</strong>
+            These posts are published, but their numbers arrive after the next analytics sync.
+        </div>
+        {% else %}
+        <div class="cmp-cols" role="img" aria-label="{{ metric_label }} for each {{ posts_view }}">
+            {% for g in groups %}
+            <div class="cmp-col{% if g.is_best %} best{% endif %}" title="{% if posts_view == 'day' %}{{ g.name|date:'D j M' }}{% else %}{{ g.name }}{% endif %}: {{ g.chart_value|default_if_none:'no figures' }}">
+                <div class="cmp-bar" style="height: {{ g.chart_pct }}%"></div>
+            </div>
+            {% endfor %}
+        </div>
+        <div class="cmp-labels" aria-hidden="true">
+            {% for g in groups %}<span>{% if g.show_label %}{% if posts_view == "day" %}{{ g.name|date:"M j" }}{% else %}{{ g.name|truncatechars:10 }}{% endif %}{% endif %}</span>{% endfor %}
+        </div>
+        {% endif %}
+
+        <div style="overflow-x: auto;">
+            <table class="cmp-table">
+                <thead>
+                    <tr>
+                        <th scope="col">{% if posts_view == "day" %}Day{% else %}Tag{% endif %}</th>
+                        <th scope="col">Posts</th>
+                        <th scope="col" style="text-align: left;">Views</th>
+                        <th scope="col">Per post</th>
+                        <th scope="col">Replies</th>
+                        <th scope="col">Replies per 1,000 views</th>
+                        <th scope="col">Likes per 1,000 views</th>
+                    </tr>
+                </thead>
+                <tbody>
+                    {% for g in groups %}
+                    <tr>
+                        <td style="color: var(--text-primary); font-weight: 500;">
+                            {% if posts_view == "day" %}{{ g.name|date:"D j M Y" }}{% else %}{{ g.name }}{% endif %}
+                            {% if g.is_best %}<span class="cmp-best" title="Highest {{ metric_label|lower }}">Best</span>{% endif %}
+                            {% if g.without_data %}<span class="a-calc-note" style="display: block; font-weight: 400;">{{ g.without_data }} without figures yet</span>{% endif %}
+                        </td>
+                        <td>{{ g.posts }}</td>
+                        <td style="text-align: left;"><div class="cmp-databar{% if g.is_best and compare_metric == 'views' %} best{% endif %}"><i style="width: {{ g.views_pct }}px;"></i><b>{{ g.views|intcomma }}</b></div></td>
+                        <td>{{ g.views_per_post|intcomma }}</td>
+                        <td>{{ g.replies|intcomma }}</td>
+                        <td>{{ g.replies_per_1000|default_if_none:"–" }}</td>
+                        <td>{{ g.likes_per_1000|default_if_none:"–" }}</td>
+                    </tr>
+                    {% endfor %}
+                </tbody>
+            </table>
+        </div>
+    {% else %}
+        <div style="padding: 36px 16px; text-align: center; font-size: 0.8125rem; color: var(--text-tertiary);">
+            {% if post_count and posts_view == "tag" %}None of these {{ post_count }} posts has a tag.{% else %}Nothing was published in this period.{% endif %}
+        </div>
+    {% endif %}
+</div>

@@ -13,6 +13,7 @@ import json
 import logging
 import uuid
 from datetime import date, timedelta
+from urllib.parse import urlencode
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
@@ -21,7 +22,7 @@ from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
 from django.views.decorators.http import require_GET
 
-from apps.composer.models import PlatformPost, Tag
+from apps.composer.models import PlatformPost
 from apps.members.decorators import require_permission
 from apps.members.models import WorkspaceMembership
 from apps.social_accounts.models import AnalyticsPlatformConfig, SocialAccount
@@ -137,7 +138,9 @@ def analytics_index(request: HttpRequest, workspace_id) -> HttpResponse:
 
     target = _preferred_account(accounts)
 
-    return redirect(reverse("analytics:account", kwargs={"workspace_id": workspace.id, "account_id": target.id}))
+    url = reverse("analytics:account", kwargs={"workspace_id": workspace.id, "account_id": target.id})
+    # Keep what the link asked for (range, which Posts view), e.g. from the old Compare URL.
+    return redirect(f"{url}?{request.GET.urlencode()}" if request.GET else url)
 
 
 def _parse_date(value: str | None, default: date) -> date:
@@ -174,29 +177,69 @@ def _comparison_rows(workspace, query: dict) -> list[dict]:
     return compare.post_rows(workspace, posts, exclude_own=query["exclude_own"], at_hours=query["at"])
 
 
+# What the grouped Posts views can chart, in the order of the picker.
+COMPARE_METRICS = (
+    ("views", "Views"),
+    ("views_per_post", "Views per post"),
+    ("replies", "Replies"),
+    ("replies_per_1000", "Replies per 1,000 views"),
+    ("likes_per_1000", "Likes per 1,000 views"),
+)
+POSTS_VIEWS = (("posts", "Each post"), ("day", "By day"), ("tag", "By tag"))
+
+
+def _decorate_groups(groups: list[dict], metric: str) -> list[dict]:
+    """Bar sizes and the best group, for the chart and the table's data bars."""
+    peak = max((g.get(metric) or 0 for g in groups), default=0)
+    top_views = max((g["views"] for g in groups), default=0)
+    step = max(1, -(-len(groups) // 10))  # label about ten bars, however many there are
+    best = next((i for i, g in enumerate(groups) if peak and (g.get(metric) or 0) == peak), None)
+    for i, group in enumerate(groups):
+        value = group.get(metric)
+        group["chart_value"] = value
+        group["chart_pct"] = round((value or 0) / peak * 100) if peak else 0
+        group["views_pct"] = round(group["views"] / top_views * 100) if top_views else 0
+        group["is_best"] = best == i and len(groups) > 1
+        group["show_label"] = i % step == 0
+    return groups
+
+
+def _grouped_posts_context(workspace, account, request: HttpRequest, days: int, by: str) -> dict:
+    """The By day / By tag views of the Posts card, for the page's own date range."""
+    scope = "all" if request.GET.get("scope") == "all" else "channel"
+    metric = request.GET.get("compare_metric")
+    metric = metric if metric in dict(COMPARE_METRICS) else "views"
+    today = timezone.localdate()
+    posts = compare.published_posts(
+        workspace,
+        since=today - timedelta(days=days - 1),
+        until=today,
+        account_ids=[account.id] if scope == "channel" else (),
+    )
+    rows = compare.post_rows(workspace, posts, exclude_own=True)
+    groups = _decorate_groups(compare.group_rows(rows, by=by), metric)
+    summary = compare.summarize(rows, by=by)
+    return {
+        "scope": scope,
+        "compare_metric": metric,
+        "metric_label": dict(COMPARE_METRICS)[metric],
+        "metric_choices": COMPARE_METRICS,
+        "groups": groups,
+        "post_count": len(rows),
+        # Posts exist but none has figures yet: say so once, not as rows of zeros.
+        "no_figures": bool(summary["posts"]) and summary["without_data"] == summary["posts"],
+    }
+
+
 @login_required
 @require_permission("view_analytics")
 @require_GET
 def compare_posts(request: HttpRequest, workspace_id) -> HttpResponse:
-    """Side-by-side totals for posts grouped by publish day or by tag."""
-    workspace = _get_workspace(request, workspace_id)
-    query = _comparison_query(request)
-    rows = _comparison_rows(workspace, query)
-    return render(
-        request,
-        "analytics/compare.html",
-        {
-            "workspace": workspace,
-            "query": query,
-            "groups": compare.group_rows(rows, by=query["by"], tags=query["tags"]),
-            "post_count": len(rows),
-            "account_choices": SocialAccount.objects.filter(workspace=workspace)
-            .exclude(platform="youtube")
-            .order_by("platform", "account_name"),
-            "tag_choices": Tag.objects.for_workspace(workspace.id).values_list("name", flat=True),
-            "export_query": request.GET.urlencode(),
-        },
-    )
+    """Compare lives in the Analytics page now (Posts > By day / By tag); old links land there."""
+    from django.urls import reverse
+
+    view = "tag" if request.GET.get("by") == "tag" else "day"
+    return redirect(f"{reverse('analytics:index', kwargs={'workspace_id': workspace_id})}?posts_view={view}")
 
 
 @login_required
@@ -237,6 +280,15 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
 
     days = _parse_range(request.GET.get("range"))
     primary_color = "var(--primary)"  # locked in chat — design's locked accent
+    today = timezone.localdate()
+    export_query = urlencode(
+        {"account": account.id, "since": (today - timedelta(days=days - 1)).isoformat(), "until": today.isoformat()}
+    )
+    # Grouped views (By day / By tag) calculate rates YouTube's terms don't allow.
+    can_group = account.platform != "youtube"
+    posts_view = request.GET.get("posts_view", "posts")
+    if posts_view not in ("day", "tag") or not can_group:
+        posts_view = "posts"
 
     has_any_post = PlatformPost.objects.filter(
         social_account=account,
@@ -277,6 +329,12 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
         "analytics_unavailable": analytics_unavailable,
         "analytics_unavailable_notice": verdict.message if verdict else "",
         "analytics_disabled_by_admin": bool(verdict and verdict.cause == services.CAUSE_DISABLED),
+        "export_query": export_query,
+        "can_group": can_group,
+        "posts_view": posts_view,
+        "posts_views": POSTS_VIEWS if can_group else POSTS_VIEWS[:1],
+        "scope": "channel",
+        "posts_query": "",
     }
 
     if analytics_unavailable:
@@ -316,15 +374,20 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
         metric=request.GET.get("chart_metric"),
         bundle=bundle,
     )
-    table = services.all_posts_for(
-        account,
-        # One range for the whole page: the table follows the page, not a filter of its own.
-        days_filter=days,
-        sort_key=request.GET.get("sort") or PLATFORM_PRIMARY.get(account.platform),
-        sort_dir=request.GET.get("dir", "desc"),
-        type_filter=request.GET.get("type", "all"),
-        page=_parse_page(request.GET.get("page")),
-    )
+    table = None
+    grouped: dict = {}
+    if posts_view == "posts":
+        table = services.all_posts_for(
+            account,
+            # One range for the whole page: the table follows the page, not a filter of its own.
+            days_filter=days,
+            sort_key=request.GET.get("sort") or PLATFORM_PRIMARY.get(account.platform),
+            sort_dir=request.GET.get("dir", "desc"),
+            type_filter=request.GET.get("type", "all"),
+            page=_parse_page(request.GET.get("page")),
+        )
+    else:
+        grouped = _grouped_posts_context(workspace, account, request, days, posts_view)
 
     # Interactions: the engagement numerator, as one headline number.
     interactions = None
@@ -352,8 +415,19 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
             "chart_labels_json": json.dumps(chart["labels"]),
             "chart_previous_json": json.dumps([None if v is None else round(v, 4) for v in chart["previous"]]),
             "table": table,
+            **grouped,
+            # Carried by the range links so changing the range keeps the Posts view.
+            "posts_query": (
+                f"&posts_view={posts_view}{'&scope=all' if grouped.get('scope') == 'all' else ''}"
+                f"&compare_metric={grouped['compare_metric']}"
+                if grouped
+                else ""
+            ),
         }
     )
+
+    if request.headers.get("HX-Request") and request.GET.get("partial") == "posts":
+        return render(request, "analytics/_posts_card.html", context)
 
     if request.headers.get("HX-Request") and request.GET.get("partial") == "chart":
         return render(request, "analytics/_hero_chart.html", context)

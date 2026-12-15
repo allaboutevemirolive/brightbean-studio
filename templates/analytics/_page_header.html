@@ -65,13 +65,24 @@
         {% if not is_fresh or active_account.platform == "youtube" %}
         <div class="a-pill-group" role="group" aria-label="Date range">
             {% for n in range_choices %}
-                <a href="?range={{ n }}{% if chart %}&chart_metric={{ chart.metric }}{% endif %}"
-                   :href="'?range={{ n }}' + (metric ? '&chart_metric=' + metric : '')"
+                <a href="?range={{ n }}{% if chart %}&chart_metric={{ chart.metric }}{% endif %}{{ posts_query }}"
+                   :href="'?range={{ n }}' + (metric ? '&chart_metric=' + metric : '') + '{{ posts_query }}'"
                    class="{% if n == days %}active{% endif %}">{{ n }}D</a>
             {% endfor %}
         </div>
         {% endif %}
-        <a href="{% url 'analytics:compare' workspace_id=workspace.id %}" class="btn-outline" style="padding: 6px 14px; width: auto;">Compare posts</a>
-        <a href="{% url 'analytics:export' workspace_id=workspace.id %}?account={{ active_account.id }}" class="btn-outline" style="padding: 6px 14px; width: auto;" title="The last 14 days of this account">Export</a>
+        {% if can_group %}
+        <div x-data="{ exportOpen: false }" @click.outside="exportOpen = false" style="position: relative;">
+            <button type="button" class="btn-outline" style="padding: 6px 14px; width: auto; display: inline-flex; align-items: center; gap: 6px;"
+                    @click="exportOpen = !exportOpen" :aria-expanded="exportOpen">
+                Export
+                <svg width="12" height="12" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" aria-hidden="true"><path d="M19 9l-7 7-7-7"/></svg>
+            </button>
+            <div class="a-menu" x-show="exportOpen" x-cloak>
+                <a href="{% url 'analytics:export' workspace_id=workspace.id %}?{{ export_query }}">This channel's posts, last {{ days }} days (CSV)</a>
+                <a href="{% url 'analytics:export' workspace_id=workspace.id %}?{{ export_query }}&amp;data=hourly">First 48 hours of each post (CSV)</a>
+            </div>
+        </div>
+        {% endif %}
     </div>
 </div>

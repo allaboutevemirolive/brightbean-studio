@@ -46,12 +46,7 @@
             {% include "analytics/_hero_chart.html" %}
         </div>
 
-        <div class="a-card">
-            <div style="padding: 14px 16px; border-bottom: 1px solid var(--neutral-100);">
-                <h2 style="font-size: 0.875rem; font-weight: 600; color: var(--text-primary);">Posts</h2>
-            </div>
-            {% include "analytics/_post_table.html" %}
-        </div>
+        {% include "analytics/_posts_card.html" %}
     </div>
 {% endif %}
 </div>

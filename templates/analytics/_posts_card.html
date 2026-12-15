@@ -1,0 +1,40 @@
+{% load analytics_extras humanize %}
+{# The Posts card. Each post is the per-post table; By day and By tag group the same posts. #}
+<div id="analytics-posts-card" class="a-card">
+    <div class="a-posts-head">
+        <div class="a-tabs" role="tablist" aria-label="How to read your posts">
+            {% for key, label in posts_views %}
+            {% comment %}Moving between By day and By tag keeps the scope and metric you chose.{% endcomment %}
+            <a href="?range={{ days }}&posts_view={{ key }}{% if key != 'posts' %}{% if scope == 'all' %}&scope=all{% endif %}{% if compare_metric %}&compare_metric={{ compare_metric }}{% endif %}{% endif %}"
+               role="tab" aria-selected="{% if posts_view == key %}true{% else %}false{% endif %}"
+               class="{% if posts_view == key %}on{% endif %}"
+               hx-get="?range={{ days }}&posts_view={{ key }}{% if key != 'posts' %}{% if scope == 'all' %}&scope=all{% endif %}{% if compare_metric %}&compare_metric={{ compare_metric }}{% endif %}{% endif %}&partial=posts"
+               hx-target="#analytics-posts-card" hx-swap="outerHTML"
+               hx-push-url="?range={{ days }}&posts_view={{ key }}{% if key != 'posts' %}{% if scope == 'all' %}&scope=all{% endif %}{% if compare_metric %}&compare_metric={{ compare_metric }}{% endif %}{% endif %}">{{ label }}</a>
+            {% endfor %}
+        </div>
+        {% if posts_view != "posts" %}
+        <div class="a-posts-controls">
+            <div class="a-seg" role="group" aria-label="Which channels">
+                <a href="?range={{ days }}&posts_view={{ posts_view }}&compare_metric={{ compare_metric }}" class="{% if scope == 'channel' %}on{% endif %}"
+                   hx-get="?range={{ days }}&posts_view={{ posts_view }}&compare_metric={{ compare_metric }}&partial=posts" hx-target="#analytics-posts-card" hx-swap="outerHTML"
+                   hx-push-url="?range={{ days }}&posts_view={{ posts_view }}&compare_metric={{ compare_metric }}">This channel</a>
+                <a href="?range={{ days }}&posts_view={{ posts_view }}&compare_metric={{ compare_metric }}&scope=all" class="{% if scope == 'all' %}on{% endif %}"
+                   hx-get="?range={{ days }}&posts_view={{ posts_view }}&compare_metric={{ compare_metric }}&scope=all&partial=posts" hx-target="#analytics-posts-card" hx-swap="outerHTML"
+                   hx-push-url="?range={{ days }}&posts_view={{ posts_view }}&compare_metric={{ compare_metric }}&scope=all">All channels</a>
+            </div>
+            <select name="compare_metric" aria-label="Metric shown in the chart" class="a-select"
+                    hx-get="?range={{ days }}&posts_view={{ posts_view }}{% if scope == 'all' %}&scope=all{% endif %}&partial=posts"
+                    hx-trigger="change" hx-target="#analytics-posts-card" hx-swap="outerHTML">
+                {% for value, label in metric_choices %}<option value="{{ value }}"{% if value == compare_metric %} selected{% endif %}>{{ label }}</option>{% endfor %}
+            </select>
+        </div>
+        {% endif %}
+    </div>
+
+    {% if posts_view == "posts" %}
+        {% include "analytics/_post_table.html" %}
+    {% else %}
+        {% include "analytics/_compare_body.html" %}
+    {% endif %}
+</div>

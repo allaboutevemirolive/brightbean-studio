@@ -157,6 +157,26 @@ def group_rows(rows: list[dict], *, by: str, tags=()) -> list[dict]:
     return totals
 
 
+def summarize(rows: list[dict], *, by: str, tags=()) -> dict:
+    """Totals for the whole comparison, counting each post once.
+
+    Summing the groups would count a post with two tags twice, so this works
+    from the posts themselves, using the same inclusion rule as ``group_rows``
+    (by tag, only posts with a picked tag; by day, every post).
+    """
+    included = [r for r in rows if any(not tags or t in tags for t in r["tags"])] if by == "tag" else list(rows)
+    measured = [r for r in included if r["has_data"]]
+    views = sum(r["views"] or 0 for r in measured)
+    replies = sum(r["counted_replies"] or 0 for r in measured)
+    return {
+        "posts": len(included),
+        "without_data": len(included) - len(measured),
+        "views": int(views),
+        "replies": int(replies),
+        "replies_per_1000": _per_thousand(replies, views),
+    }
+
+
 def _safe_cell(value):
     if isinstance(value, str) and value.startswith(_FORMULA_STARTS):
         return "'" + value

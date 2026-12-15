@@ -115,9 +115,10 @@ def test_the_page_and_the_export(client, user, organization, workspace, account)
     client.force_login(user)
     query = {"since": "2026-12-12", "until": "2026-12-13", "own": "1", "by": "day"}
 
+    # Compare moved into the Analytics page (Posts > By day); the old address lands there.
     page = client.get(reverse("analytics:compare", args=[workspace.id]), query)
-    assert page.status_code == 200
-    assert "Sat 12 Dec 2026" in page.content.decode()
+    assert page.status_code == 302
+    assert page["Location"] == reverse("analytics:index", args=[workspace.id]) + "?posts_view=day"
 
     export = client.get(reverse("analytics:export", args=[workspace.id]), query)
     (row,) = list(csv.DictReader(io.StringIO(export.content.decode())))
