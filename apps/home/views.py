@@ -21,6 +21,8 @@ from apps.inbox.models import InboxMessage
 from apps.members.decorators import membership_permissions
 from apps.social_accounts.models import SocialAccount
 
+from .snapshot import SNAPSHOT_DAYS, channel_snapshot
+
 UPCOMING_DAYS = 7
 POSTS_SHOWN_PER_DAY = 2
 CHANNEL_ROWS_SHOWN = 3
@@ -252,4 +254,7 @@ def home(request, workspace_id):
                 ],
             }
         )
+        if perms.get("view_analytics", False):
+            context["snapshot"] = channel_snapshot(workspace)
+            context["snapshot_days"] = SNAPSHOT_DAYS
     return render(request, "home/index.html", context)

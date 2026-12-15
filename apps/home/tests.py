@@ -204,3 +204,118 @@ class ThisWeekTests(HomeTestCase):
         tiles = {t["label"]: t["url"] for t in self.client.get(self.url).context["week"]}
         self.assertEqual(tiles["Drafts"], f"{self.publish_url}?mode=list&tab=drafts")
         self.assertEqual(tiles["In review"], f"{self.publish_url}?mode=list&tab=approvals")
+
+
+class SnapshotTests(HomeTestCase):
+    def setUp(self):
+        super().setUp()
+        from unittest.mock import patch
+
+        from django.core.cache import cache
+
+        cache.clear()
+        patcher = patch(
+            "apps.home.snapshot.AnalyticsPlatformConfig.enabled_platforms",
+            return_value=["instagram", "linkedin_company"],
+        )
+        patcher.start()
+        self.addCleanup(patcher.stop)
+
+    def ig(self, name="Sky", followers=1000):
+        account = self.account(name, platform="instagram")
+        account.follower_count = followers
+        account.save(update_fields=["follower_count"])
+        return account
+
+    def sync(self, account, days=14):
+        from apps.analytics.models import AccountInsightsSnapshot
+
+        today = timezone.now().date()
+        for metric, per_day in (("reach", 400), ("likes", 30), ("comments", 5), ("saves", 4), ("shares", 3)):
+            for i in range(days):
+                AccountInsightsSnapshot.objects.create(
+                    social_account=account, metric_key=metric, date=today - timedelta(days=i), value=per_day
+                )
+        for i in range(days):
+            AccountInsightsSnapshot.objects.create(
+                social_account=account, metric_key="followers", date=today - timedelta(days=i), value=1000 - i * 2
+            )
+
+    def test_shows_followers_growth_and_engagement_for_a_synced_channel(self):
+        account = self.ig()
+        self.sync(account)
+        resp = self.client.get(self.url)
+        row = resp.context["snapshot"][0]
+        self.assertEqual(row["name"], "Sky")
+        self.assertEqual(row["followers"], 1000)
+        self.assertGreater(row["new_followers"], 0)
+        self.assertIsNotNone(row["engagement"])
+        self.assertContains(resp, "Last 7 days")
+        self.assertContains(resp, reverse("analytics:account", kwargs={"workspace_id": self.ws.id, "account_id": account.id}))
+
+    def test_missing_data_is_a_dash_not_a_zero(self):
+        account = self.ig()
+        self.post(account, PlatformPost.Status.PUBLISHED, timezone.now())
+        row = self.client.get(self.url).context["snapshot"][0]
+        self.assertFalse(row["waiting"])
+        self.assertIsNone(row["new_followers"])
+        self.assertIsNone(row["engagement"])
+
+    def test_a_channel_that_has_not_synced_says_so(self):
+        self.ig()
+        resp = self.client.get(self.url)
+        self.assertTrue(resp.context["snapshot"][0]["waiting"])
+        self.assertContains(resp, "Waiting for the first sync")
+
+    def test_channels_without_analytics_are_left_out(self):
+        self.account("Sky", platform="bluesky")
+        resp = self.client.get(self.url)
+        self.assertEqual(resp.context["snapshot"], [])
+        self.assertNotContains(resp, "Last 7 days")
+
+    def test_nothing_shows_when_analytics_is_switched_off(self):
+        from unittest.mock import patch
+
+        self.sync(self.ig())
+        with patch("apps.home.snapshot.AnalyticsPlatformConfig.enabled_platforms", return_value=[]):
+            resp = self.client.get(self.url)
+        self.assertEqual(resp.context["snapshot"], [])
+
+    def test_hidden_from_a_role_that_cannot_view_analytics(self):
+        self.sync(self.ig())
+        other = User.objects.create_user(email="c@example.com", password="testpass123", tos_accepted_at=timezone.now())
+        OrgMembership.objects.create(user=other, organization=self.org, org_role=OrgMembership.OrgRole.MEMBER)
+        WorkspaceMembership.objects.create(
+            user=other, workspace=self.ws, workspace_role=WorkspaceMembership.WorkspaceRole.CONTRIBUTOR
+        )
+        self.client.force_login(other)
+        resp = self.client.get(self.url)
+        self.assertNotIn("snapshot", resp.context)
+        self.assertNotContains(resp, "Last 7 days")
+
+    def test_shows_at_most_four_channels_largest_first(self):
+        for i, followers in enumerate((500, 4000, 100, 3000, 2000, 50)):
+            self.ig(f"Ch{i}", followers)
+        rows = self.client.get(self.url).context["snapshot"]
+        self.assertEqual([r["followers"] for r in rows], [4000, 3000, 2000, 500])
+
+    def test_a_channel_that_fails_is_skipped_not_fatal(self):
+        from unittest.mock import patch
+
+        account = self.ig()
+        self.sync(account)
+        with patch("apps.home.snapshot.services.account_analytics_bundle", side_effect=RuntimeError("boom")):
+            resp = self.client.get(self.url)
+        self.assertEqual(resp.status_code, 200)
+        self.assertEqual(resp.context["snapshot"], [])
+
+    def test_numbers_are_cached_between_visits(self):
+        from unittest.mock import patch
+
+        from apps.home import snapshot
+
+        self.sync(self.ig())
+        with patch.object(snapshot, "_row", wraps=snapshot._row) as row:
+            self.client.get(self.url)
+            self.client.get(self.url)
+        self.assertEqual(row.call_count, 1)
