@@ -5,6 +5,11 @@ Main sidebar navigation. Settings pages replace this through the
 {% if request.workspace %}
 {% url 'calendar:calendar' workspace_id=request.workspace.id as publish_url %}
 {% with url_name=request.resolver_match.url_name app_name=request.resolver_match.app_name %}
+<a href="{% url 'home:home' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item{% if app_name == 'home' %} active" aria-current="page{% endif %}" title="Home">
+    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 9l9-7 9 7v11a2 2 0 01-2 2H5a2 2 0 01-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
+    <span class="sidebar-nav-label">Home</span>
+</a>
+
 <div class="relative mb-1">
     <a href="{{ publish_url }}"
        class="sidebar-nav-item{% if sidebar_failed_count %} has-dot has-dot-alert{% elif sidebar_pending_approvals %} has-dot{% endif %}{% if app_name == 'calendar' and url_name == 'calendar' or url_name == 'compose' or url_name == 'compose_edit' or url_name == 'quick_post' or url_name == 'bulk_edit' or url_name == 'trash' %} active" aria-current="page{% endif %}"

@@ -62,6 +62,7 @@ LOCAL_APPS = [
     "apps.media_library",
     "apps.composer",
     "apps.calendar",
+    "apps.home",
     "apps.publisher",
     "apps.notifications",
     "apps.inbox",
