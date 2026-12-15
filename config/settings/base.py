@@ -502,6 +502,13 @@ if SENTRY_DSN:
 
 # Platform credentials env vars (cloud version)
 PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED = env.bool("PLATFORM_INSTAGRAM_FACEBOOK_DM_SCOPES_ENABLED", default=True)
+# Posting patterns that get an account flagged (apps.composer.safety). The
+# daily figures are warnings in the composer and hard limits for API clients on
+# new accounts; a per-account limit set on the Accounts page replaces them.
+SAFETY_NEW_ACCOUNT_DAYS = env.int("SAFETY_NEW_ACCOUNT_DAYS", default=30)
+SAFETY_NEW_ACCOUNT_DAILY_LIMIT = env.int("SAFETY_NEW_ACCOUNT_DAILY_LIMIT", default=5)
+SAFETY_DAILY_LIMIT = env.int("SAFETY_DAILY_LIMIT", default=20)
+
 # Off for publish-only setups: the Facebook connect then doesn't ask for
 # pages_messaging, so the Meta app needs no Messenger use case.
 PLATFORM_FACEBOOK_MESSENGER_ENABLED = env.bool("PLATFORM_FACEBOOK_MESSENGER_ENABLED", default=True)

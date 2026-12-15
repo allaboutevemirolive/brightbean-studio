@@ -40,6 +40,15 @@
         {% endif %}
         {% endif %}
 
+        {% if safety_warnings %}
+        <div class="mb-5 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2">
+            <p class="text-xs font-semibold text-amber-800">This import could get an account flagged</p>
+            <ul class="mt-1 list-disc pl-4 text-xs text-amber-800 space-y-0.5">
+                {% for warning in safety_warnings %}<li>{{ warning }}</li>{% endfor %}
+            </ul>
+        </div>
+        {% endif %}
+
         <!-- Confirm import -->
         {% if valid_count > 0 %}
         <form hx-post="{% url 'composer:csv_confirm_import' workspace_id=workspace.id %}"

@@ -318,6 +318,9 @@
               data-no-error-toast
               class="flex flex-col flex-1 min-h-0">
             <input type="hidden" name="selected_accounts" :value="selectedAccounts.join(',')">
+            {# Ask the server for posting-safety warnings; "Schedule anyway" answers them. #}
+            <input type="hidden" name="safety_check" value="1">
+            <input type="hidden" name="safety_ack" value="">
             {% if account_scope %}
             <!-- Composer opened scoped to one account (?account=) — save endpoints
                  must not delete/transition platform posts outside this scope. -->
@@ -1957,6 +1960,25 @@
         </span>
     </div>
 
+    <!-- Posting safety warnings -->
+    <div x-show="safetyWarnings.length" x-cloak class="fixed inset-0 z-[60] flex items-center justify-center p-4"
+         role="alertdialog" aria-modal="true" aria-labelledby="safety-title"
+         @keydown.escape.window="safetyWarnings = []">
+        <div class="fixed inset-0 bg-black/30" @click="safetyWarnings = []"></div>
+        <div class="relative w-full max-w-md bg-white rounded-xl shadow-xl border border-stone-200 p-5">
+            <h3 id="safety-title" class="text-sm font-semibold text-stone-900">This could get an account flagged</h3>
+            <ul class="mt-3 space-y-2 text-sm text-stone-600 list-disc pl-4">
+                <template x-for="warning in safetyWarnings" :key="warning">
+                    <li x-text="warning"></li>
+                </template>
+            </ul>
+            <div class="mt-5 flex justify-end gap-2">
+                <button type="button" @click="safetyWarnings = []" class="px-4 py-2 text-sm font-semibold text-stone-700 bg-stone-100 rounded-lg hover:bg-stone-200 cursor-pointer">Go back</button>
+                <button type="button" @click="scheduleAnyway()" class="px-4 py-2 text-sm font-semibold text-white bg-orange-500 rounded-lg hover:bg-orange-600 cursor-pointer">Go ahead anyway</button>
+            </div>
+        </div>
+    </div>
+
     <!-- Error toast -->
     <div x-show="formError" x-cloak
          class="fixed bottom-6 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl text-sm font-medium shadow-lg"
@@ -2066,6 +2088,8 @@ function composerApp() {
         showPreviewPanel: false,
         showSaveToast: false,
         formError: '',
+        safetyWarnings: [],
+        safetyAction: '',
         lastSaved: null,
         previewTimer: null,
         autosavedPostId: '{{ post.id|default:"" }}',
@@ -2703,6 +2727,21 @@ function composerApp() {
             }
         },
 
+        scheduleAnyway() {
+            const form = document.getElementById('composer-form');
+            const ack = form.querySelector('[name="safety_ack"]');
+            const actionInput = document.createElement('input');
+            actionInput.type = 'hidden';
+            actionInput.name = 'action';
+            actionInput.value = this.safetyAction;
+            this.safetyWarnings = [];
+            ack.value = '1';
+            form.appendChild(actionInput);
+            htmx.trigger(form, 'submit');
+            actionInput.remove();
+            ack.value = '';
+        },
+
         saveDraft() {
             const form = document.getElementById('composer-form');
             const actionInput = document.createElement('input');
@@ -2733,6 +2772,10 @@ function composerApp() {
             } else if (xhr && xhr.status >= 400) {
                 try {
                     const data = JSON.parse(xhr.responseText);
+                    if (xhr.status === 409 && data.warnings) {
+                        this.safetyWarnings = data.warnings;
+                        this.safetyAction = document.getElementById('publish-action-btn')?.value;
+                    }
                     if (data.errors) {
                         const msgs = Object.values(data.errors).flat().join('\n');
                         this.formError = msgs;

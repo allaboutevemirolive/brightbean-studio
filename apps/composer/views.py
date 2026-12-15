@@ -53,6 +53,7 @@ from .models import (
     PostVersion,
     Tag,
 )
+from .safety import csv_limit_warnings, schedule_warnings
 from .services import (
     _require_approval_gate_passes,
     media_blocker,
@@ -1120,6 +1121,10 @@ def save_post(request, workspace_id, post_id=None):
 
         from apps.calendar.services import QueueFullError, add_to_queue
 
+        safety_error = _safety_rejection(request, workspace, post, post_id, action)
+        if safety_error is not None:
+            return safety_error
+
         queue_id = request.POST.get("queue_id")
         queues = _resolve_queues_for_post(queue_id, workspace, request.POST)
         if not queues:
@@ -1160,6 +1165,10 @@ def save_post(request, workspace_id, post_id=None):
         from django.db import transaction
 
         from apps.calendar.services import QueueFullError, add_to_queue
+
+        safety_error = _safety_rejection(request, workspace, post, post_id, action)
+        if safety_error is not None:
+            return safety_error
 
         queue_id = request.POST.get("queue_id")
         queues = _resolve_queues_for_post(queue_id, workspace, request.POST)
@@ -1230,6 +1239,10 @@ def save_post(request, workspace_id, post_id=None):
         _capture_proposed_publish_at(post, post_id, workspace, form)
     # Fall through (save_draft / unknown action): persist below; existing
     # children are left as-is, new children default to draft via initial_status.
+
+    safety_error = _safety_rejection(request, workspace, post, post_id, action)
+    if safety_error is not None:
+        return safety_error
 
     post.save()
 
@@ -3711,6 +3724,31 @@ def csv_upload(request, workspace_id):
     )
 
 
+def _safety_rejection(request, workspace, post, post_id, action):
+    """A 409 listing risky patterns, until the composer says to go ahead anyway.
+
+    Asked for only by the composer page (``safety_check``), which can show the
+    warnings and send ``safety_ack`` back.
+    """
+    if action not in _PUBLISH_COMMITTING_ACTIONS or request.POST.get("safety_check") != "1":
+        return None
+    if request.POST.get("safety_ack") == "1":
+        return None
+
+    ids = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    targets = [
+        (account, request.POST.get(f"override_caption_{account.id}", "").strip() or post.caption)
+        for account in SocialAccount.objects.filter(workspace=workspace, id__in=ids).select_related("workspace")
+    ]
+    if action == "schedule":
+        when = post.scheduled_at
+    else:
+        when = timezone.now() if action == "publish_now" else None
+
+    warnings = schedule_warnings(workspace, targets, when, exclude_post_id=post_id)
+    return JsonResponse({"warnings": warnings}, status=409) if warnings else None
+
+
 def _csv_cell(row, mapping, field) -> str:
     """The row's trimmed value for ``field``, or "" when unmapped or short."""
     index = mapping.get(field)
@@ -3747,6 +3785,18 @@ def _csv_targets(connected, platforms_cell: str, accounts_cell: str):
             unknown.append(name)
         targets.extend(a for a in matches if a not in targets)
     return targets, unknown
+
+
+def _csv_row_target(row, mapping, connected):
+    """``(date, accounts)`` for a CSV row, or None when it isn't dated."""
+    try:
+        day = datetime.strptime(_csv_cell(row, mapping, "date"), "%Y-%m-%d").date()
+    except ValueError:
+        return None
+    targets, _unknown = _csv_targets(
+        connected, _csv_cell(row, mapping, "platforms"), _csv_cell(row, mapping, "account")
+    )
+    return day, targets
 
 
 @login_required
@@ -3843,6 +3893,9 @@ def csv_preview(request, workspace_id):
             "valid_count": valid_count,
             "errors": errors[:50],  # Show max 50 errors
             "has_more_errors": len(errors) > 50,
+            "safety_warnings": csv_limit_warnings(
+                workspace, connected, [_csv_row_target(row, mapping, connected) for row in rows]
+            ),
         },
     )
 

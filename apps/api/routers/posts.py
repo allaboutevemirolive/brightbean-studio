@@ -224,7 +224,7 @@ def create(request, payload: CreatePostRequest):
     # platform's posting cap.
     if payload.action == "schedule":
         try:
-            check_platform_quota(social_account)
+            check_platform_quota(social_account, payload.scheduled_at)
         except HttpError:
             release_idempotent_claim(api_key=request.api_key, idempotency_key=idempotency_key)
             raise
@@ -429,7 +429,7 @@ def schedule(request, post_id: uuid.UUID, payload: ScheduleRequest):
     # we touch any state. Doing the checks first means an over-quota
     # account fails the whole route with 429 — no partial commit.
     for pp in drafts:
-        check_platform_quota(pp.social_account)
+        check_platform_quota(pp.social_account, payload.scheduled_at or pp.scheduled_at)
 
     # Wrap the per-child transitions in a single outer atomic so a
     # mid-loop ValueError rolls back any earlier ``scheduled`` commits.

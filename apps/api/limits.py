@@ -127,7 +127,30 @@ def count_recent_creations(social_account: SocialAccount, *, window_hours: int =
     ).count()
 
 
-def check_platform_quota(social_account: SocialAccount) -> None:
+def check_daily_safety_limit(social_account: SocialAccount, when: dt.datetime) -> None:
+    """Hold a machine client to the daily limit on the date it is scheduling for.
+
+    The composer warns a person and lets them go ahead; there is no one to warn
+    here. Applies to a limit set on the account, and to the lower default for a
+    new account.
+    """
+    from apps.composer.safety import daily_limit, is_new_account, posts_that_day
+
+    if social_account.daily_post_limit_override is None and not is_new_account(social_account):
+        return
+    limit = daily_limit(social_account)
+    if posts_that_day(social_account, when) >= limit:
+        # ``daily_limit`` is about the date being scheduled, not the last 24
+        # hours: another date works now, the same one never will.
+        raise HttpError(
+            429,
+            _format_quota_message(
+                tier=f"daily_limit:{social_account.platform}", limit=limit, remaining=0, retry_after=86400
+            ),
+        )
+
+
+def check_platform_quota(social_account: SocialAccount, scheduled_at: dt.datetime | None = None) -> None:
     """Raise an ``HttpError(429, ...)`` if the per-account cap is reached.
 
     Call this immediately before creating a ``PlatformPost`` row in any
@@ -167,6 +190,8 @@ def check_platform_quota(social_account: SocialAccount) -> None:
                 retry_after=retry_after_seconds,
             ),
         )
+    elif scheduled_at is not None:
+        check_daily_safety_limit(social_account, scheduled_at)
 
 
 def _format_quota_message(*, tier: str, limit: int, remaining: int, retry_after: int) -> str:

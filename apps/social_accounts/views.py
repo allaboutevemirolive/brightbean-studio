@@ -20,6 +20,7 @@ from django.utils import timezone
 from django.views.decorators.http import require_GET, require_POST
 from django_ratelimit.decorators import ratelimit
 
+from apps.composer.safety import daily_limit, stop_account
 from apps.common.validators import is_safe_url as _is_safe_url
 from apps.credentials.models import PlatformCredential, derive_is_configured
 from apps.members.decorators import require_permission
@@ -189,13 +190,19 @@ def account_list(request, workspace_id):
         request,
         "social_accounts/list.html",
         {
-            "accounts": mark_duplicates(list(accounts)),
+            "accounts": _with_daily_limits(mark_duplicates(list(accounts))),
             "workspace_id": workspace_id,
             "configured_platforms": configured_platforms,
             "platform_choices": PlatformCredential.Platform.choices,
             "settings_active": "social_accounts",
         },
     )
+
+
+def _with_daily_limits(accounts):
+    for account in accounts:
+        account.effective_daily_limit = daily_limit(account)
+    return accounts
 
 
 # ------------------------------------------------------------------
@@ -870,6 +877,38 @@ def _render_account_card(request, account, workspace_id):
         "social_accounts/partials/_account_card.html",
         {"account": account, "workspace_id": workspace_id},
     )
+
+
+@login_required
+@require_permission("manage_social_accounts")
+@require_POST
+def set_daily_limit(request, workspace_id, account_id):
+    """Set, or clear, how many posts a day this account should stay under."""
+    account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    value = request.POST.get("daily_limit", "").strip()
+    if value and not (value.isdigit() and int(value) <= 10000):
+        messages.error(request, "The daily limit is a whole number, or empty for the default.")
+    else:
+        account.daily_post_limit_override = int(value) if value else None
+        account.save(update_fields=["daily_post_limit_override", "updated_at"])
+        messages.success(request, f"Daily limit for {account.display_label} saved.")
+    return redirect("social_accounts:list", workspace_id=workspace_id)
+
+
+@login_required
+@require_permission("manage_social_accounts")
+@require_POST
+def stop_scheduled(request, workspace_id, account_id):
+    """Move everything scheduled for this account to drafts."""
+    account = get_object_or_404(SocialAccount.objects.for_workspace(workspace_id), id=account_id)
+    count = stop_account(account)
+    messages.success(
+        request,
+        f"Moved {count} scheduled post{'' if count == 1 else 's'} for {account.display_label} to drafts."
+        if count
+        else f"Nothing was scheduled for {account.display_label}.",
+    )
+    return redirect("social_accounts:list", workspace_id=workspace_id)
 
 
 @login_required

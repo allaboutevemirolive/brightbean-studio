@@ -229,6 +229,28 @@ Usage: {% include "social_accounts/partials/_account_card.html" with account=acc
     {% endif %}
     {% endwith %}
 
+    <!-- Posting safety -->
+    <div class="border-t border-stone-100 mt-4 pt-3 flex flex-wrap items-center justify-between gap-2">
+        <form method="post" action="{% url 'social_accounts:daily_limit' workspace_id=workspace_id account_id=account.id %}" class="flex items-center gap-2">
+            {% csrf_token %}
+            <label class="text-xs text-stone-500" for="limit-{{ account.id }}">Daily post limit</label>
+            <input type="number" min="0" max="10000" name="daily_limit" id="limit-{{ account.id }}"
+                   value="{{ account.daily_post_limit_override|default_if_none:'' }}"
+                   placeholder="{{ account.effective_daily_limit|default_if_none:'default' }}" class="form-input w-20 text-xs py-1">
+            <button type="submit" class="px-2.5 py-1 text-xs font-semibold text-stone-700 bg-stone-100 rounded-full hover:bg-stone-200 cursor-pointer">Save</button>
+        </form>
+        <div x-data="{ confirmStop: false }" class="flex items-center gap-2">
+            <button type="button" x-show="!confirmStop" @click="confirmStop = true" class="px-2.5 py-1 text-xs font-semibold text-red-700 bg-red-50 rounded-full hover:bg-red-100 cursor-pointer">Stop all scheduled…</button>
+            <form method="post" x-show="confirmStop" x-cloak class="flex items-center gap-2"
+                  action="{% url 'social_accounts:stop' workspace_id=workspace_id account_id=account.id %}">
+                {% csrf_token %}
+                <span class="text-xs text-stone-500">Moves them to drafts and ends recurring series.</span>
+                <button type="submit" class="px-2.5 py-1 text-xs font-semibold text-white bg-red-500 rounded-full hover:bg-red-600 cursor-pointer">Stop</button>
+                <button type="button" @click="confirmStop = false" class="text-xs text-stone-500 cursor-pointer">Cancel</button>
+            </form>
+        </div>
+    </div>
+
     <!-- Posting Schedule -->
     {% if account.connection_status == "connected" %}
     <div class="border-t border-stone-100 mt-4 pt-4">

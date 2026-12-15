@@ -50,6 +50,16 @@ urlpatterns = [
         name="reconnect",
     ),
     path(
+        "<uuid:workspace_id>/<uuid:account_id>/daily-limit/",
+        views.set_daily_limit,
+        name="daily_limit",
+    ),
+    path(
+        "<uuid:workspace_id>/<uuid:account_id>/stop/",
+        views.stop_scheduled,
+        name="stop",
+    ),
+    path(
         "<uuid:workspace_id>/<uuid:account_id>/merge/",
         views.merge_account,
         name="merge",
