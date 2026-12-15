@@ -25,6 +25,7 @@ Tab switching is HTMX partial swaps only - no full page reload.
                     @click="switchTab('sent')">
                 Sent <span id="tabcount-sent">{% include "calendar/partials/_tab_count_badge.html" with count=sent_count %}</span>
             </button>
+            <a class="publish-tab" href="{% url 'composer:quick_post' workspace_id=workspace.id %}">Quick post</a>
             <a class="publish-tab" href="{% url 'composer:bulk_edit' workspace_id=workspace.id %}">Bulk edit</a>
             <a class="publish-tab" href="{% url 'composer:trash' workspace_id=workspace.id %}">Trash</a>
         </div>

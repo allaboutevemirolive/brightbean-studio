@@ -19,6 +19,8 @@ urlpatterns = [
     path("ideas/groups/create/", views.idea_group_create, name="idea_group_create"),
     path("ideas/groups/<uuid:group_id>/delete/", views.idea_group_delete, name="idea_group_delete"),
     path("ideas/groups/reorder/", views.idea_group_reorder, name="idea_group_reorder"),
+    # One-panel text post
+    path("quick/", views.quick_post, name="quick_post"),
     # Bulk edit
     path("bulk-edit/", views.bulk_edit_page, name="bulk_edit"),
     path("bulk-edit/download/", views.bulk_edit_download, name="bulk_edit_download"),

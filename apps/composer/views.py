@@ -2,6 +2,7 @@
 
 import base64
 import contextlib
+import hashlib
 import json
 import logging
 import re
@@ -2853,6 +2854,78 @@ def bulk_edit_apply(request, workspace_id):
         else:
             messages.success(request, f"Changed {count} post{'' if count == 1 else 's'}.")
     return redirect("composer:bulk_edit", workspace_id=workspace.id)
+
+
+def _quick_post_errors(workspace, accounts, caption: str, when) -> list[str]:
+    errors = []
+    try:
+        _require_approval_gate_passes(workspace)
+    except ValueError as exc:
+        errors.append(str(exc))
+    if not accounts:
+        errors.append("Tick at least one channel.")
+    if not caption:
+        errors.append("Write something to post.")
+    if when is None:
+        errors.append("Give a date and a time.")
+    elif when <= timezone.now():
+        errors.append("Scheduled time must be in the future.")
+    for account in accounts:
+        length = account.caption_wire_length(caption)
+        if length > account.char_limit:
+            errors.append(f"{account.display_label}: {length} characters; the limit is {account.char_limit}.")
+        if publish_blocker(account, media_types=set()):
+            errors.append(f"{account.display_label} needs media or more settings. Use the full composer for it.")
+    return errors
+
+
+@login_required
+@require_permission("publish_directly")
+def quick_post(request, workspace_id):
+    """Channel, text, date and time on one page, and one button."""
+    workspace = _get_workspace(request, workspace_id)
+    accounts = list(
+        SocialAccount.objects.for_workspace(workspace.id)
+        .filter(connection_status=SocialAccount.ConnectionStatus.CONNECTED)
+        .select_related("workspace")
+        .order_by("platform", "account_name")
+    )
+    values = {
+        "accounts": request.POST.getlist("account"),
+        "caption": request.POST.get("caption", "").replace("\r\n", "\n").strip(),
+        "date": request.POST.get("date", "") or request.GET.get("date", ""),
+        "time": request.POST.get("time", ""),
+    }
+    context = {"workspace": workspace, "accounts": accounts, "values": values}
+
+    if request.method == "POST":
+        chosen = [a for a in accounts if str(a.id) in values["accounts"]]
+        form = PostForm({"scheduled_date": values["date"], "scheduled_time": values["time"]})
+        form.is_valid()
+        when = _combine_schedule_dt(
+            workspace, form.cleaned_data.get("scheduled_date"), form.cleaned_data.get("scheduled_time")
+        )
+        errors = _quick_post_errors(workspace, chosen, values["caption"], when)
+        if errors:
+            return render(request, "composer/quick_post.html", context | {"errors": errors})
+
+        warnings = schedule_warnings(workspace, [(a, values["caption"]) for a in chosen], when)
+        # Tied to what was warned about, so changing the post asks again.
+        key = hashlib.sha256("|".join(warnings).encode()).hexdigest()[:16]
+        if warnings and request.POST.get("safety_ack") != key:
+            return render(request, "composer/quick_post.html", context | {"warnings": warnings, "warnings_key": key})
+
+        with transaction.atomic():
+            post = Post.objects.create(
+                workspace=workspace, author=request.user, caption=values["caption"], scheduled_at=when
+            )
+            for account in chosen:
+                PlatformPost.objects.create(post=post, social_account=account, status="scheduled", scheduled_at=when)
+            _save_version(post, request.user)
+        messages.success(request, f"Scheduled for {when:%-d %b at %H:%M}.")
+        return redirect("composer:quick_post", workspace_id=workspace.id)
+
+    return render(request, "composer/quick_post.html", context)
 
 
 def _can_touch_trash(request, item) -> bool:
