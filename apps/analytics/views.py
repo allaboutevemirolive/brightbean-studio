@@ -318,15 +318,27 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
     )
     table = services.all_posts_for(
         account,
-        days_filter=_parse_days_filter(request.GET.get("table_range", str(days))),
+        # One range for the whole page: the table follows the page, not a filter of its own.
+        days_filter=days,
         sort_key=request.GET.get("sort") or PLATFORM_PRIMARY.get(account.platform),
         sort_dir=request.GET.get("dir", "desc"),
         type_filter=request.GET.get("type", "all"),
         page=_parse_page(request.GET.get("page")),
     )
 
+    # Interactions: the engagement numerator, as one headline number.
+    interactions = None
+    if engagement and engagement["parts"]:
+        parts = [p for p in engagement["parts"] if p["derived"].available]
+        interactions = {
+            "total": sum(p["derived"].value for p in parts),
+            "parts": parts[:2],
+        }
+
     context.update(
         {
+            "interactions": interactions,
+            "chart_metric_keys": [chip["key"] for chip in chart["chips"]],
             "follower_growth": follower_g,
             "hero_cards": hero_cards,
             "engagement": engagement,
@@ -338,6 +350,7 @@ def analytics_account(request: HttpRequest, workspace_id, account_id) -> HttpRes
             # ``null`` for days not reported yet: Chart.js draws those as a gap.
             "chart_series_json": json.dumps([None if v is None else round(v, 4) for v in chart["derived"].series]),
             "chart_labels_json": json.dumps(chart["labels"]),
+            "chart_previous_json": json.dumps([None if v is None else round(v, 4) for v in chart["previous"]]),
             "table": table,
         }
     )

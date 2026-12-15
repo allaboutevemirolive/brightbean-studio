@@ -900,10 +900,11 @@
             }
             var canvas = document.getElementById('analytics-area-chart');
             if (!canvas) return;
-            var data, labels;
+            var data, labels, previous;
             try {
                 data = JSON.parse(canvas.dataset.series || '[]');
                 labels = JSON.parse(canvas.dataset.labels || '[]');
+                previous = JSON.parse(canvas.dataset.previous || '[]');
             } catch (e) { return; }
             var color = '#F97316';
             if (window._bbHeroChart) { window._bbHeroChart.destroy(); }
@@ -934,7 +935,16 @@
                         pointHoverRadius: 4,
                         pointHoverBackgroundColor: color,
                         borderWidth: 2,
-                    }],
+                    }].concat(previous.length === data.length ? [{
+                        data: previous,
+                        borderColor: '#A8A29E',
+                        borderDash: [4, 3],
+                        borderWidth: 1.25,
+                        fill: false,
+                        tension: 0.32,
+                        pointRadius: 0,
+                        pointHoverRadius: 3,
+                    }] : []),
                 },
                 options: {
                     responsive: true,

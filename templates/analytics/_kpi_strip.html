@@ -1,0 +1,59 @@
+{% load analytics_extras humanize %}
+{# One strip. Metrics the chart can draw are buttons that pick it; the rest are plain cells. #}
+<div class="a-strip" role="group" aria-label="Key numbers">
+    {% if active_account.platform != "youtube" %}
+    <div class="a-cell">
+        <div class="a-cell-label">Followers</div>
+        <div class="a-cell-value">{{ active_account.follower_count|fmt_metric:"count" }}
+            {% if follower_growth %}<span class="a-cell-sub"{% if follower_growth.estimated %} title="Calculated by BrightBean from the change in follower totals"{% endif %}>+{{ follower_growth.value|floatformat:0 }}{% if follower_growth.estimated %} <span class="a-mark">calculated</span>{% endif %}</span>
+            {% if follower_growth.comparison_available and follower_growth.delta %}{% include "analytics/_delta_chip.html" with delta=follower_growth.delta %}{% endif %}{% endif %}
+        </div>
+        {% if follower_growth %}<div class="a-cell-note">new followers</div>{% endif %}
+    </div>
+    {% elif follower_growth %}
+    <div class="a-cell">
+        <div class="a-cell-label">New subscribers</div>
+        <div class="a-cell-value">+{{ follower_growth.value|floatformat:0 }}
+            {% if follower_growth.comparison_available and follower_growth.delta %}{% include "analytics/_delta_chip.html" with delta=follower_growth.delta %}{% endif %}
+        </div>
+        <div class="a-cell-spark">{% sparkline follower_growth.series primary_color 120 24 %}</div>
+    </div>
+    {% endif %}
+
+    {% for c in hero_cards %}
+    {% if c.metric in chart_metric_keys %}
+    <button type="button" class="a-cell a-cell-pick" :class="metric === '{{ c.metric }}' ? 'on' : ''" :aria-pressed="metric === '{{ c.metric }}'"
+            @click="metric = '{{ c.metric }}'"
+            hx-get="?range={{ days }}&chart_metric={{ c.metric }}&partial=chart" hx-target="#analytics-hero-chart" hx-swap="outerHTML">
+    {% else %}
+    <div class="a-cell">
+    {% endif %}
+        <div class="a-cell-label">{{ c.label }}
+            {% if c.derived.estimated %}<span class="a-mark" title="Estimated by BrightBean from per-{{ content_noun }} counts">{% if c.derived.averaged %}daily avg, estimated{% else %}estimated{% endif %}</span>
+            {% elif c.derived.averaged %}<span class="a-mark" title="Daily average, calculated by BrightBean">daily avg</span>{% endif %}
+        </div>
+        <div class="a-cell-value">{% if c.derived.available %}{{ c.derived.value|fmt_metric:c.derived.kind }}{% else %}&mdash;{% endif %}
+            {% if c.derived.comparison_available and c.derived.delta %}{% include "analytics/_delta_chip.html" with delta=c.derived.delta %}{% endif %}
+        </div>
+        <div class="a-cell-spark">{% sparkline c.derived.series primary_color 120 24 %}</div>
+    {% if c.metric in chart_metric_keys %}</button>{% else %}</div>{% endif %}
+    {% endfor %}
+
+    {% if engagement %}
+    <div class="a-cell">
+        <div class="a-cell-label">Engagement rate <span class="a-mark" title="{% if engagement.formula %}{{ engagement.formula }}. {% endif %}Not reported by {{ platform_name }}.">Calculated by BrightBean</span></div>
+        <div class="a-cell-value">{{ engagement.rate.value|fmt_metric:"percent" }}
+            {% if engagement.rate.comparison_available and engagement.rate.delta %}{% include "analytics/_delta_chip.html" with delta=engagement.rate.delta %}{% endif %}
+        </div>
+        <div class="a-cell-spark">{% sparkline engagement.rate.series primary_color 120 24 %}</div>
+    </div>
+    {% endif %}
+
+    {% if interactions %}
+    <div class="a-cell">
+        <div class="a-cell-label">Interactions</div>
+        <div class="a-cell-value">{{ interactions.total|fmt_metric:"count" }}</div>
+        <div class="a-cell-note">{% for p in interactions.parts %}{{ p.derived.value|fmt_metric:p.derived.kind }} {{ p.label|lower }}{% if not forloop.last %} &middot; {% endif %}{% endfor %}</div>
+    </div>
+    {% endif %}
+</div>

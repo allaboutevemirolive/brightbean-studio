@@ -492,12 +492,18 @@ def hero_chart_data(
     derived = _derive_metric(bundle, selected, days)
     # Date labels for the X axis (current window only).
     labels = [(end - timedelta(days=days - 1 - i)).isoformat() for i in range(days)]
+    # The window before it, same length, for the chart's dashed comparison line.
+    # Empty when the bundle doesn't reach back that far.
+    series = bundle.get("series_map", {}).get(selected, [])
+    # ``None`` is a day not reported yet (YouTube lags); it stays a gap, not a zero.
+    previous = [None if v is None else float(v) for v in series[-2 * days : -days]] if len(series) >= 2 * days else []
     return {
         "metric": selected,
         "label": _label(selected),
         "chips": [{"key": m, "label": _label(m)} for m in chips],
         "derived": derived,
         "labels": labels,
+        "previous": previous,
     }
 
 
