@@ -283,7 +283,8 @@ cp .env.example .env
 #   DEBUG=false
 #   ALLOWED_HOSTS=yourdomain.com
 #   APP_URL=https://yourdomain.com
-#   DATABASE_URL=postgres://postgres:<strong-password>@postgres:5432/brightbean
+#   POSTGRES_PASSWORD=<strong password, letters and digits>
+#   DATABASE_URL=postgres://postgres:<the same password>@postgres:5432/brightbean
 
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 docker compose exec app python manage.py createsuperuser
@@ -299,6 +300,23 @@ To update:
 git pull
 docker compose -f docker-compose.yml -f docker-compose.prod.yml up -d --build
 ```
+
+Neither PostgreSQL nor the app is published to the network: Caddy is the only way in. An existing database keeps the password it was created with; change it with `ALTER USER postgres PASSWORD '...'` before changing `POSTGRES_PASSWORD`.
+
+#### Backups
+
+Nothing is backed up unless you schedule it. `scripts/backup.sh` saves the database, uploaded media and `.env` to `backups/<time>/`. The `.env` copy matters: saved social account logins are encrypted with its keys, so a database dump alone cannot restore them.
+
+```bash
+scripts/backup.sh                                # for example nightly from cron
+scripts/restore.sh backups/20261215-020000Z      # replaces what is there now
+```
+
+Copy the backups off the server, somewhere private.
+
+#### Two-step sign-in and single sign-on
+
+Each user can turn on two-step sign-in under Settings. To sign in through your own identity provider, set the `OIDC_*` variables (see `.env.example`).
 
 ### Other Platforms
 

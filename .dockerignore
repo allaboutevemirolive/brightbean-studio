@@ -1,0 +1,18 @@
+# Secrets must not be baked into the image; they arrive as environment variables.
+.env
+.env.*
+backups/
+
+.git
+.venv
+venv
+**/__pycache__
+**/*.pyc
+**/node_modules
+media/
+test_media/
+staticfiles/
+*.sqlite3
+.pytest_cache
+.mypy_cache
+.ruff_cache

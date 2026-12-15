@@ -12,8 +12,10 @@ services:
     build: .
     volumes:
       - media_data:/app/media
+    # This machine only: put a TLS proxy in front (docker-compose.prod.yml runs
+    # Caddy). APP_BIND=0.0.0.0 publishes it on every interface.
     ports:
-      - "8000:8000"
+      - "${APP_BIND:-127.0.0.1}:${APP_PORT:-8000}:8000"
     env_file:
       - .env
     depends_on:
@@ -40,9 +42,10 @@ services:
     environment:
       POSTGRES_DB: brightbean
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
-    ports:
-      - "5432:5432"
+      # Only the other services can reach the database. For a new install set
+      # POSTGRES_PASSWORD in .env (letters and digits) and use it in
+      # DATABASE_URL. An existing volume keeps the password it was made with.
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-postgres}
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres"]
       interval: 5s
