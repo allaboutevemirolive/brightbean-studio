@@ -216,6 +216,14 @@ class PublishContent:
     # the attempt is rescheduled inside the shutdown grace period instead of
     # being killed mid-publish.
     should_stop: Callable[[], bool] | None = None
+    # A multi-part post: the texts after ``text``, the ids of parts already
+    # posted, and a callback given the ids after each new one.
+    thread_parts: list[str] = field(default_factory=list)
+    thread_published: list[str] = field(default_factory=list)
+    on_thread_part: Callable[[list[str]], None] | None = None
+    # True on a repeat attempt: a part may be live although we never heard so.
+    resuming: bool = False
+    resume_since: datetime | None = None
 
     def is_video(self, index: int = 0) -> bool:
         """Whether media item ``index`` is a video.

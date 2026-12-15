@@ -453,6 +453,12 @@ class PlatformPost(models.Model):
         help_text="JSON list of media asset IDs with platform-specific ordering/cropping.",
     )
     platform_specific_first_comment = models.TextField(blank=True, null=True)
+    # Threads only: texts of parts 2..N, each posted as a reply to the one
+    # before. The caption is part 1.
+    thread_parts = models.JSONField(default=list, blank=True)
+    # Platform ids of the parts already posted, part 1 first. Saved after each
+    # one, so a retry posts only what is missing.
+    thread_progress = models.JSONField(default=list, blank=True)
     platform_extra = models.JSONField(
         default=dict,
         blank=True,

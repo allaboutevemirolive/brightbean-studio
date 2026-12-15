@@ -733,6 +733,8 @@ class PublishEngine:
 
             user_message = friendly_publish_error(e)
             reason = platform_reason(e)
+            if platform_post.thread_parts and platform_post.thread_progress:
+                user_message = f"{_thread_position(platform_post)} {user_message}"
             if getattr(e, "retryable", True) and not _refused_a_live_token(platform_post.social_account, e):
                 self._schedule_retry(
                     platform_post,
@@ -766,6 +768,10 @@ class PublishEngine:
         retries raises rather than guessing: during a long outage, sending again
         unchecked is how the same post goes out twice.
         """
+        # A thread checks itself, part by part: finding part 1 says nothing
+        # about the others.
+        if platform_post.thread_parts:
+            return None
         text = platform_post.effective_caption or ""
         since = platform_post.first_attempted_at
         if not since or not text.strip() or not _can_find_posts(platform_post.social_account.platform):
@@ -983,6 +989,8 @@ class PublishEngine:
                 upload_cache=_provider_upload_cache,
                 should_stop=SHUTDOWN_REQUESTED.is_set,
             )
+            if platform == "threads" and platform_post.thread_parts:
+                _attach_thread(content, platform_post)
 
             logger.info(
                 "Publishing to %s (account: %s, type: %s, media: %d)",
@@ -1515,6 +1523,29 @@ class PublishEngine:
         if latest and post.published_at != latest:
             post.published_at = latest
             post.save(update_fields=["published_at", "updated_at"])
+
+
+def _attach_thread(content: PublishContent, platform_post) -> None:
+    """Give a multi-part post its parts, its progress and a place to record it."""
+
+    def save_progress(ids: list[str]) -> None:
+        platform_post.thread_progress = ids
+        # ``updated_at`` too, so a long chain isn't swept up as a dead worker.
+        PlatformPost.objects.filter(pk=platform_post.pk).update(thread_progress=ids, updated_at=timezone.now())
+
+    content.thread_parts = list(platform_post.thread_parts)
+    content.thread_published = list(platform_post.thread_progress)
+    content.on_thread_part = save_progress
+    content.resuming = bool(platform_post.retry_count or platform_post.thread_progress)
+    if platform_post.first_attempted_at:
+        content.resume_since = platform_post.first_attempted_at - _RECENT_POST_MARGIN
+
+
+def _thread_position(platform_post) -> str:
+    """Which part of a multi-part post failed, and what is already live."""
+    done, total = len(platform_post.thread_progress), len(platform_post.thread_parts) + 1
+    live = "Part 1 is" if done == 1 else f"Parts 1–{done} are"
+    return f"Part {done + 1} of {total} didn't post. {live} live; a retry posts only the rest."
 
 
 def _failure_details(platform_post) -> str:

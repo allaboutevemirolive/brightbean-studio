@@ -336,6 +336,7 @@ def clone_post(post, *, author=None):
                         platform_specific_title=pp.platform_specific_title,
                         platform_specific_caption=pp.platform_specific_caption,
                         platform_specific_first_comment=pp.platform_specific_first_comment,
+                        thread_parts=list(pp.thread_parts),
                         platform_specific_media=copy.deepcopy(pp.platform_specific_media),
                         platform_extra=copy.deepcopy(
                             authored_youtube_settings(pp.platform_extra)

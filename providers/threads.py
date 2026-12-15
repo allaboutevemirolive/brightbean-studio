@@ -9,7 +9,7 @@ from urllib.parse import urlencode
 
 from .base import SocialProvider
 from .exceptions import OAuthError, PublishError
-from .recent_posts import match_recent_post
+from .recent_posts import comparable_text, match_recent_post
 from .types import (
     AccountProfile,
     AuthType,
@@ -244,10 +244,59 @@ class ThreadsProvider(SocialProvider):
                 platform=self.platform_name,
             )
 
+        if content.thread_parts:
+            return self._publish_chain(access_token, user_id, content)
+
+        return self._publish_root(access_token, user_id, content)
+
+    def _publish_root(self, access_token: str, user_id: str, content: PublishContent) -> PublishResult:
         if content.post_type == PostType.CAROUSEL:
             return self._publish_carousel(access_token, user_id, content)
 
         return self._publish_single(access_token, user_id, content)
+
+    def _publish_chain(self, access_token: str, user_id: str, content: PublishContent) -> PublishResult:
+        """Post the root, then each part as a reply to the one before it.
+
+        Starts after the last part already posted. A failure propagates as it
+        is; what did go out has been reported through ``on_thread_part``.
+        """
+        texts = [content.text, *content.thread_parts]
+        posted = list(content.thread_published)
+        for index in range(len(posted), len(texts)):
+            part_id = self._find_part(access_token, content, texts[index], posted) if content.resuming else None
+            if not part_id:
+                if index == 0:
+                    part_id = self._publish_root(access_token, user_id, content).platform_post_id
+                else:
+                    reply = PublishContent(text=texts[index], extra={"reply_to_id": posted[-1]})
+                    part_id = self._publish_single(access_token, user_id, reply).platform_post_id
+            if not part_id:
+                raise PublishError(f"Threads returned no id for part {index + 1}", platform=self.platform_name)
+            posted.append(part_id)
+            if content.on_thread_part:
+                content.on_thread_part(list(posted))
+        return PublishResult(platform_post_id=posted[0], extra={"thread_ids": posted})
+
+    def _find_part(self, access_token: str, content: PublishContent, text: str, posted: list[str]) -> str | None:
+        """Id of this part if an earlier attempt got it out after all."""
+        if not posted:
+            if not content.resume_since or not (text or "").strip():
+                return None
+            return self.find_recent_post(access_token, text=text, since=content.resume_since)
+
+        resp = self._request(
+            "GET",
+            f"{API_BASE}/{posted[-1]}/replies",
+            access_token=access_token,
+            params={"fields": "id,text,is_reply_owned_by_me", "limit": 25},
+        )
+        wanted = comparable_text(text[: self.max_caption_length])
+        for reply in resp.json().get("data", []):
+            # Someone else may have answered with the same words.
+            if reply.get("is_reply_owned_by_me") and comparable_text(reply.get("text", "")) == wanted:
+                return reply.get("id")
+        return None
 
     def find_recent_post(self, access_token: str, *, text: str, since: datetime) -> str | None:
         resp = self._request(

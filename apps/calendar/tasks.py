@@ -134,6 +134,7 @@ def generate_recurring_posts():
                             social_account=pp.social_account,
                             platform_specific_caption=pp.platform_specific_caption,
                             platform_specific_first_comment=pp.platform_specific_first_comment,
+                            thread_parts=list(pp.thread_parts),
                             platform_specific_media=pp.platform_specific_media,
                             # Carry per-platform settings (e.g. TikTok privacy level,
                             # comment/duet/stitch toggles, disclosure flags) into each

@@ -1204,6 +1204,30 @@
                     </div>
                 </template>
 
+                <!-- Multi-part post (Threads) -->
+                <template x-if="selectedAccounts.some(id => charLimits[id]?.platform === 'threads')">
+                    <div>
+                        <input type="hidden" name="thread_panel" value="1">
+                        <label class="block text-sm font-semibold text-stone-500 uppercase tracking-wider mb-2">Thread parts</label>
+                        <p class="text-xs text-stone-400 mb-2">Threads only. The caption is part 1; each part here is posted as a reply to the one before.</p>
+                        <template x-for="(part, index) in threadParts" :key="index">
+                            <div class="mb-3">
+                                <div class="flex items-center justify-between mb-1">
+                                    <span class="text-xs font-semibold text-stone-500" x-text="'Part ' + (index + 2)"></span>
+                                    <span class="flex items-center gap-3">
+                                        <span class="text-xs tabular-nums" :class="part.length > 500 ? 'text-red-600 font-semibold' : 'text-stone-400'" x-text="part.length + '/500'"></span>
+                                        <button type="button" @click="threadParts.splice(index, 1)" class="text-xs text-stone-400 hover:text-red-500 cursor-pointer">Remove</button>
+                                    </span>
+                                </div>
+                                <textarea name="thread_part" x-model="threadParts[index]" rows="3" :aria-label="'Part ' + (index + 2)"
+                                          class="w-full text-sm px-3 py-2 rounded-lg border border-stone-200 bg-white outline-none focus:border-orange-500 focus:ring-2 focus:ring-orange-100 resize-none"></textarea>
+                            </div>
+                        </template>
+                        <button type="button" @click="threadParts.push('')" x-show="threadParts.length < 19"
+                                class="text-xs font-semibold text-orange-700 bg-orange-50 rounded-full px-3 py-1.5 hover:bg-orange-100 cursor-pointer">+ Add part</button>
+                    </div>
+                </template>
+
                 <!-- First Comment (conditional - only when a platform supporting comments is selected) -->
                 <div x-show="anyPlatformSupportsFirstComment" x-transition x-cloak>
                     <label class="block text-sm font-semibold text-stone-500 uppercase tracking-wider mb-2">First Comment</label>
@@ -2068,6 +2092,7 @@
 </script>
 {{ selected_account_ids|json_script:"composer-selected-accounts" }}
 {{ char_limits|json_script:"composer-char-limits" }}
+{{ thread_parts|json_script:"composer-thread-parts" }}
 {{ platform_extras|json_script:"composer-platform-extras" }}
 {{ media_items|json_script:"composer-media-items" }}
 <script nonce="{{ request.csp_nonce }}">
@@ -2080,6 +2105,7 @@ function composerApp() {
         charLimits: JSON.parse(document.getElementById('composer-char-limits').textContent),
         overrides: {},
         advancedOpen: {},
+        threadParts: JSON.parse(document.getElementById('composer-thread-parts').textContent) || [],
         platformExtras: JSON.parse(document.getElementById('composer-platform-extras').textContent) || {},
         showMediaPicker: false,
         showThumbnailPicker: false,

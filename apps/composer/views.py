@@ -243,6 +243,32 @@ def _readonly_rejection(request, post):
     )
 
 
+MAX_THREAD_PARTS = 20
+
+
+def _posted_thread_parts(request) -> list[str]:
+    parts = (p.replace("\r\n", "\n").strip() for p in request.POST.getlist("thread_part"))
+    return [p for p in parts if p]
+
+
+def _validate_thread_parts(request, workspace):
+    """Each part is its own post, so each has to fit the platform's limit."""
+    selected = _parse_selected_account_ids(request.POST.get("selected_accounts", ""))
+    account = SocialAccount.objects.filter(workspace=workspace, id__in=selected, platform="threads").first()
+    if account is None or "thread_panel" not in request.POST:
+        return None
+    parts = _posted_thread_parts(request)
+    error = None
+    if len(parts) >= MAX_THREAD_PARTS:
+        error = f"A thread can have at most {MAX_THREAD_PARTS} parts."
+    for number, part in enumerate(parts, start=2):
+        length = account.caption_wire_length(part)
+        if length > account.char_limit:
+            error = f"Part {number} is {length} characters; Threads allows {account.char_limit}."
+            break
+    return JsonResponse({"errors": {"thread": error}}, status=400) if error else None
+
+
 def _sync_platform_posts(request, post, workspace, initial_status=None):
     """Sync platform post selections from form data.
 
@@ -272,6 +298,10 @@ def _sync_platform_posts(request, post, workspace, initial_status=None):
         pp.platform_specific_title = override_title if override_title else None
         pp.platform_specific_caption = override_caption if override_caption else None
         pp.platform_specific_first_comment = override_comment if override_comment else None
+        # Gated on the panel's marker, so a save that never showed the panel
+        # doesn't wipe the parts.
+        if account.platform == "threads" and "thread_panel" in request.POST:
+            pp.thread_parts = _posted_thread_parts(request)
 
         # Per-platform extras
         if account.platform == "facebook" and f"facebook_panel_{acc_id}" in request.POST:
@@ -827,6 +857,8 @@ def compose(request, workspace_id, post_id=None):
         pp for pp in platform_post_list if pp.first_comment_status == PlatformPost.FirstCommentStatus.FAILED
     ]
 
+    thread_parts = next((pp.thread_parts for pp in platform_post_list if pp.thread_parts), [])
+
     # Build media_items for the initial preview render
     media_items = []
     for att in media_attachments:
@@ -883,6 +915,7 @@ def compose(request, workspace_id, post_id=None):
         "media_attachments": media_attachments,
         "media_items": media_items,
         "char_limits": char_limits,
+        "thread_parts": thread_parts,
         "default_first_comment": default_first_comment,
         "default_hashtags": json.dumps(default_hashtags),
         "can_publish": can_publish,
@@ -1079,6 +1112,10 @@ def save_post(request, workspace_id, post_id=None):
     media_error = _validate_required_media(request, post, workspace, action)
     if media_error is not None:
         return media_error
+
+    thread_error = _validate_thread_parts(request, workspace)
+    if thread_error is not None:
+        return thread_error
 
     # Handle action — note that Post itself no longer carries an editorial
     # status: every transition below operates on the PlatformPost children,
