@@ -1,0 +1,62 @@
+{% comment %}
+Main sidebar navigation. Settings pages replace this through the
+`sidebar_nav` block in base.html.
+{% endcomment %}
+{% if request.workspace %}
+{% url 'calendar:calendar' workspace_id=request.workspace.id as publish_url %}
+{% with url_name=request.resolver_match.url_name app_name=request.resolver_match.app_name %}
+<div class="relative mb-1">
+    <a href="{{ publish_url }}"
+       class="sidebar-nav-item{% if sidebar_failed_count %} has-dot has-dot-alert{% elif sidebar_pending_approvals %} has-dot{% endif %}{% if app_name == 'calendar' and url_name == 'calendar' or url_name == 'compose' or url_name == 'compose_edit' or url_name == 'quick_post' or url_name == 'bulk_edit' or url_name == 'trash' %} active" aria-current="page{% endif %}"
+       title="Publish">
+        <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
+        <span class="sidebar-nav-label">Publish</span>
+    </a>
+    {% if sidebar_failed_count or sidebar_pending_approvals %}
+    <span class="sidebar-row-action flex gap-1">
+        {% if sidebar_pending_approvals %}
+        <a href="{{ publish_url }}?mode=list&tab=approvals" class="sidebar-badge" title="{{ sidebar_pending_approvals }} post{{ sidebar_pending_approvals|pluralize }} waiting for approval">{{ sidebar_pending_approvals }} to review</a>
+        {% endif %}
+        {% if sidebar_failed_count %}
+        <a href="{{ publish_url }}?mode=list&tab=sent" class="sidebar-badge sidebar-badge-alert" title="{{ sidebar_failed_count }} post{{ sidebar_failed_count|pluralize }} failed in the last 14 days">{{ sidebar_failed_count }} failed</a>
+        {% endif %}
+    </span>
+    {% endif %}
+</div>
+
+<a href="{% url 'composer:create_landing' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item{% if url_name == 'create_landing' %} active" aria-current="page{% endif %}" title="Ideas">
+    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 00-4 12.73V16a1 1 0 001 1h6a1 1 0 001-1v-1.27A7 7 0 0012 2z"/><path d="M9 18h6"/><path d="M10 22h4"/><path d="M10 8.5c0 1.5 2 2.5 2 4"/><path d="M14 8.5c0 1.5-2 2.5-2 4"/></svg>
+    <span class="sidebar-nav-label">Ideas</span>
+</a>
+
+<a href="{% url 'inbox:feed' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item{% if sidebar_unread_inbox_count %} has-dot{% endif %}{% if app_name == 'inbox' %} active" aria-current="page{% endif %}" title="Inbox">
+    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
+    <span class="sidebar-nav-label">Inbox</span>
+    {% if sidebar_unread_inbox_count %}<span class="sidebar-badge">{{ sidebar_unread_inbox_count }}</span>{% endif %}
+</a>
+
+{% if analytics_enabled_platforms and sidebar_can_view_analytics %}
+<a href="{% url 'analytics:index' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item{% if app_name == 'analytics' %} active" aria-current="page{% endif %}" title="Analytics">
+    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 12l4-4 4 4 6-6"/></svg>
+    <span class="sidebar-nav-label">Analytics</span>
+</a>
+{% endif %}
+{% endwith %}
+{% endif %}
+
+{% comment %}
+  Intelligence — opt-in via env. INTELLIGENCE_ENABLED is False for self-hosters
+  who haven't configured the integration, so they see no Stripe / billing surface
+  at all.
+{% endcomment %}
+{% if INTELLIGENCE_ENABLED and request.org %}
+<a href="{% url 'intelligence:playground' org_id=request.org.id %}"
+   class="mb-1 sidebar-nav-item{% if request.resolver_match.app_name == 'intelligence' %} active" aria-current="page{% endif %}" title="Intelligence">
+    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 13.41 13.41 7.76 16.24 10.59 10.59 16.24 7.76"/></svg>
+    <span class="sidebar-nav-label">Intelligence</span>
+</a>
+{% endif %}
+
+{% if request.workspace %}
+{% include "partials/sidebar/_channels.html" %}
+{% endif %}

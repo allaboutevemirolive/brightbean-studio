@@ -1,6 +1,12 @@
 """Context processors for sidebar and global template data."""
 
+from datetime import timedelta
+
 from django.db.models import Count, Q
+from django.utils import timezone
+
+# How long a failed post keeps its badge on Publish.
+FAILED_BADGE_DAYS = 14
 
 
 def sidebar_context(request):
@@ -86,9 +92,9 @@ def sidebar_context(request):
             InboxMessage.objects.for_workspace(workspace.id).filter(status=InboxMessage.Status.UNREAD).count()
         )
 
-    # Pending approval count for badge
+    # Pending approval count for badge, for the people who can act on it
     sidebar_pending_approvals = 0
-    if workspace:
+    if workspace and _has_permission(request, "approve_posts"):
         from apps.composer.models import PlatformPost
 
         sidebar_pending_approvals = (
@@ -100,6 +106,25 @@ def sidebar_context(request):
             .distinct()
             .count()
         )
+
+    # Recent failures only: an old one nobody retried shouldn't stay red forever.
+    sidebar_failed_count = 0
+    if workspace:
+        from apps.composer.models import PlatformPost
+
+        sidebar_failed_count = PlatformPost.objects.filter(
+            post__workspace_id=workspace.id,
+            status=PlatformPost.Status.FAILED,
+            updated_at__gte=timezone.now() - timedelta(days=FAILED_BADGE_DAYS),
+        ).count()
+
+    # Channels the Publish page is filtered to, so their rows show as selected.
+    sidebar_selected_channels = []
+    match = request.resolver_match
+    if workspace and match and match.view_name == "calendar:calendar":
+        from apps.calendar.views import _get_channel_filters
+
+        sidebar_selected_channels = _get_channel_filters(request)
 
     # Idea columns and tags for the quick-create modal in the sidebar
     sidebar_idea_columns = []
@@ -140,20 +165,22 @@ def sidebar_context(request):
         "sidebar_connectable_platforms": sidebar_connectable_platforms,
         "sidebar_unread_inbox_count": sidebar_unread_inbox_count,
         "sidebar_pending_approvals": sidebar_pending_approvals,
+        "sidebar_failed_count": sidebar_failed_count,
+        "sidebar_selected_channels": sidebar_selected_channels,
         "sidebar_idea_columns": sidebar_idea_columns,
         "sidebar_idea_tags": sidebar_idea_tags,
         "analytics_enabled_platforms": analytics_enabled_platforms,
         # The analytics views require view_analytics; hide the link from a role
         # (built-in contributor, or a custom role) that would only get a 403.
-        "sidebar_can_view_analytics": _can_view_analytics(request),
+        "sidebar_can_view_analytics": _has_permission(request, "view_analytics"),
         "show_review_banner": show_review_banner,
     }
 
 
-def _can_view_analytics(request):
+def _has_permission(request, permission):
     from apps.members.decorators import membership_permissions
 
-    return bool(membership_permissions(request).get("view_analytics", False))
+    return bool(membership_permissions(request).get(permission, False))
 
 
 # Display order for the sidebar's connect shortcuts, most-asked-for first.

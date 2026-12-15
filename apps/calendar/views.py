@@ -8,7 +8,7 @@ from datetime import date, datetime, time, timedelta
 
 from django.contrib.auth.decorators import login_required
 from django.core.exceptions import PermissionDenied
-from django.db.models import QuerySet
+from django.db.models import Q, QuerySet
 from django.http import HttpResponse, JsonResponse
 from django.shortcuts import get_object_or_404, redirect, render
 from django.utils import timezone
@@ -387,10 +387,11 @@ def _publish_tab_counts(workspace, request):
 
 def _get_publish_context(workspace, request):
     """Build shared context for the publish page (channels, tags, timezone)."""
-    # Channels that have posts in this workspace
+    # Channels that have posts in this workspace, plus any already picked: a
+    # channel chosen in the sidebar may have none yet.
     channels_with_posts = (
         SocialAccount.objects.filter(
-            platform_posts__post__workspace=workspace,
+            Q(platform_posts__post__workspace=workspace) | Q(workspace=workspace, id__in=_get_channel_filters(request)),
         )
         .distinct()
         .order_by("platform", "account_name")
@@ -672,12 +673,15 @@ def calendar_view(request, workspace_id):
     view_type = request.GET.get("view", "month")
     target_date = _parse_date(request.GET.get("date"))
 
-    # Connected accounts for calendar filter UI
+    # The sidebar links here with ?channel=<id>: the dropdowns start from it and
+    # the period navigation keeps it.
+    selected_channels = _get_channel_filters(request)
+
+    # Connected accounts for calendar filter UI, plus any the link picked that
+    # needs attention, so it can be unticked.
     social_accounts = (
         SocialAccount.objects.for_workspace(workspace.id)
-        .filter(
-            connection_status=SocialAccount.ConnectionStatus.CONNECTED,
-        )
+        .filter(Q(connection_status=SocialAccount.ConnectionStatus.CONNECTED) | Q(id__in=selected_channels))
         .order_by("platform")
     )
 
@@ -738,6 +742,8 @@ def calendar_view(request, workspace_id):
         "view_type": view_type,
         "target_date": target_date,
         "social_accounts": social_accounts,
+        "selected_channels": selected_channels,
+        "channel_query": "".join(f"&channel={channel}" for channel in selected_channels),
         "authors": authors,
         "categories": categories,
         "active_filters": active_filters,
@@ -760,12 +766,18 @@ def calendar_view(request, workspace_id):
     is_htmx = getattr(request, "htmx", False)
     if is_htmx and request.GET.get("_switch_mode"):
         if mode == "list":
-            return render(request, "calendar/partials/publish_list_shell.html", context)
+            response = render(request, "calendar/partials/publish_list_shell.html", context)
         else:
             # Render the full calendar shell (toolbar + grid) for mode switch.
             # We still need the calendar data populated in context first.
             _populate_calendar_context(request, workspace, view_type, target_date, context)
-            return render(request, "calendar/partials/publish_calendar_shell.html", context)
+            response = render(request, "calendar/partials/publish_calendar_shell.html", context)
+        # The toggle buttons can't know the channel filter in advance, so the
+        # address to keep is worked out from what was actually asked for.
+        query = request.GET.copy()
+        query.pop("_switch_mode")
+        response["HX-Push-Url"] = f"{request.path}?{query.urlencode()}"
+        return response
 
     # Full page or calendar HTMX partial (sub-view switching within calendar)
     if mode == "calendar":

@@ -1,0 +1,6 @@
+{% if channel.platform == "youtube" %}
+<span class="sidebar-nav-label min-w-0 flex-1" style="line-height:1.35;">
+    <span class="block text-[11px] font-semibold text-stone-500">YouTube</span>
+    <span class="block truncate">{{ channel.account_name|default:channel.account_handle }}</span>
+</span>
+{% else %}<span class="sidebar-nav-label truncate flex-1 min-w-0">{{ channel.account_name|default:channel.account_handle }}</span>{% endif %}

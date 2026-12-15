@@ -17,6 +17,17 @@
         if (localStorage.getItem('sidebarCollapsed') === 'true') {
             document.documentElement.classList.add('sidebar-is-collapsed');
         }
+        // A sidebar channel clicked while already on Publish keeps the view you're in.
+        function bbPublishHref(href) {
+            var target = new URL(href, window.location.origin);
+            if (target.pathname === window.location.pathname) {
+                var now = new URLSearchParams(window.location.search);
+                ['mode', 'view', 'date', 'tab'].forEach(function (key) {
+                    if (now.has(key)) target.searchParams.set(key, now.get(key));
+                });
+            }
+            return target.pathname + target.search;
+        }
     </script>
     <style>
         [x-cloak] { display: none !important; }
@@ -27,7 +38,8 @@
         html.sidebar-is-collapsed .sidebar-initial .sidebar-nav-label,
         html.sidebar-is-collapsed .sidebar-initial .sidebar-section-label,
         html.sidebar-is-collapsed .sidebar-initial .sidebar-section-label-wrap,
-        html.sidebar-is-collapsed .sidebar-initial .sidebar-badge { display: none; }
+        html.sidebar-is-collapsed .sidebar-initial .sidebar-badge,
+        html.sidebar-is-collapsed .sidebar-initial .sidebar-row-action { display: none; }
         html.sidebar-is-collapsed .sidebar-initial .sidebar-new-label,
         html.sidebar-is-collapsed .sidebar-initial .sidebar-connect-channels,
         html.sidebar-is-collapsed .sidebar-initial .sidebar-review-banner { display: none; }
@@ -269,7 +281,7 @@
     <div class="flex h-screen overflow-hidden"
          style="background: var(--surface-page);"
          x-data="{ sidebarCollapsed: localStorage.getItem('sidebarCollapsed') === 'true', mobileMenuOpen: false }"
-         x-effect="localStorage.setItem('sidebarCollapsed', sidebarCollapsed)"
+         x-effect="localStorage.setItem('sidebarCollapsed', sidebarCollapsed); document.documentElement.classList.toggle('mobile-menu-open', mobileMenuOpen)"
          @keydown.escape.window="mobileMenuOpen = false">
 
         <!-- Mobile backdrop overlay -->
@@ -287,7 +299,7 @@
         <aside class="flex flex-col flex-shrink-0 sidebar-initial
                       fixed inset-y-0 left-0 z-40 w-60 bg-white
                       transition-transform duration-200
-                      lg:relative lg:z-auto lg:translate-x-0 lg:bg-transparent"
+                      lg:relative lg:z-30 lg:translate-x-0 lg:bg-transparent"
                :class="[
                    sidebarCollapsed ? 'lg:w-[60px] sidebar-collapsed' : 'lg:w-60',
                    mobileMenuOpen ? 'translate-x-0' : '-translate-x-full lg:translate-x-0'
@@ -331,7 +343,8 @@
                      x-transition:leave="transition ease-in duration-75"
                      x-transition:leave-start="opacity-100"
                      x-transition:leave-end="opacity-0"
-                     class="absolute left-2 right-2 top-full mt-1 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 py-1 z-50">
+                     :class="sidebarCollapsed ? 'w-60' : 'right-2'"
+                     class="absolute left-2 top-full mt-1 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 py-1 z-50">
                     {% for ws in sidebar_workspaces %}
                     <a href="{% url 'calendar:calendar' workspace_id=ws.id %}"
                        class="flex items-center gap-2.5 px-3 py-2 text-sm rounded-md hover:bg-black/[0.04] transition-colors {% if request.workspace and ws.id == request.workspace.id %}bg-stone-50 font-semibold text-stone-900{% else %}text-stone-700{% endif %}">
@@ -397,7 +410,8 @@
                          x-transition:leave="transition ease-in duration-75"
                          x-transition:leave-start="opacity-100 scale-100"
                          x-transition:leave-end="opacity-0 scale-95"
-                         class="absolute left-0 right-0 top-full mt-2 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 z-50 overflow-hidden py-1.5 px-1.5">
+                         :class="sidebarCollapsed ? 'w-64' : 'right-0'"
+                         class="absolute left-0 top-full mt-2 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 z-50 overflow-hidden py-1.5 px-1.5">
                         <a href="{% url 'composer:compose' workspace_id=request.workspace.id %}"
                            class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-stone-50 transition-colors">
                             <div class="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center flex-shrink-0">
@@ -406,6 +420,16 @@
                             <div>
                                 <div class="text-sm font-semibold text-stone-800">Post</div>
                                 <div class="text-xs text-stone-500">Publish content to a channel</div>
+                            </div>
+                        </a>
+                        <a href="{% url 'composer:quick_post' workspace_id=request.workspace.id %}"
+                           class="flex items-center gap-3 px-3 py-2.5 rounded-lg hover:bg-stone-50 transition-colors">
+                            <div class="w-10 h-10 rounded-xl bg-orange-50 flex items-center justify-center flex-shrink-0">
+                                <svg class="w-5 h-5 text-orange-500" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+                            </div>
+                            <div>
+                                <div class="text-sm font-semibold text-stone-800">Quick post</div>
+                                <div class="text-xs text-stone-500">Short text, straight out</div>
                             </div>
                         </a>
                         <button type="button" @click="openCreateModal()"
@@ -640,147 +664,11 @@
             <!-- Navigation -->
             <nav class="sidebar-nav flex-1 overflow-y-auto py-2 px-3" :class="sidebarCollapsed ? 'px-2' : 'px-3'">
                 {% block sidebar_nav %}
-                {% if request.workspace %}
-                <a href="{% url 'calendar:calendar' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item {% if request.resolver_match.url_name == 'calendar' %}active{% endif %}">
-                    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="4" width="18" height="18" rx="2" ry="2"/><line x1="16" y1="2" x2="16" y2="6"/><line x1="8" y1="2" x2="8" y2="6"/><line x1="3" y1="10" x2="21" y2="10"/></svg>
-                    <span class="sidebar-nav-label">Publish</span>
-                </a>
-                <a href="{% url 'composer:create_landing' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item {% if request.resolver_match.url_name == 'create_landing' or request.resolver_match.url_name == 'compose' %}active{% endif %}">
-                    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 00-4 12.73V16a1 1 0 001 1h6a1 1 0 001-1v-1.27A7 7 0 0012 2z"/><path d="M9 18h6"/><path d="M10 22h4"/><path d="M10 8.5c0 1.5 2 2.5 2 4"/><path d="M14 8.5c0 1.5-2 2.5-2 4"/></svg>
-                    <span class="sidebar-nav-label">Create Idea</span>
-                </a>                
-                <a href="{% url 'inbox:feed' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item {% if request.resolver_match.app_name == 'inbox' %}active{% endif %}">
-                    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15a2 2 0 01-2 2H7l-4 4V5a2 2 0 012-2h14a2 2 0 012 2z"/></svg>
-                    <span class="sidebar-nav-label">Social Inbox</span>
-                    {% if sidebar_unread_inbox_count %}<span class="sidebar-badge">{{ sidebar_unread_inbox_count }}</span>{% endif %}
-                </a>
-                {% endif %}
-
-                <a href="{% url 'notifications:list' %}" class="mb-1 sidebar-nav-item {% if request.resolver_match.url_name == 'list' and request.resolver_match.app_name == 'notifications' %}active{% endif %}">
-                    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M18 8A6 6 0 006 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 01-3.46 0"/></svg>
-                    <span class="sidebar-nav-label">Notifications</span>
-                </a>
-
-                {% if request.workspace %}
-                {% if analytics_enabled_platforms and sidebar_can_view_analytics %}
-                <a href="{% url 'analytics:index' workspace_id=request.workspace.id %}" class="mb-1 sidebar-nav-item {% if request.resolver_match.app_name == 'analytics' %}active{% endif %}">
-                    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 3v18h18"/><path d="M7 12l4-4 4 4 6-6"/></svg>
-                    <span class="sidebar-nav-label">Analytics</span>
-                </a>
-                {% endif %}
-                {% endif %}
-
-                {% comment %}
-                  Intelligence — opt-in via env. INTELLIGENCE_ENABLED is False
-                  for self-hosters who haven't configured the integration, so
-                  they see no Stripe / billing surface at all. (Django's {# #}
-                  comment syntax is single-line only; this used to be a {# #}
-                  block spanning three lines, which rendered as literal text
-                  in the sidebar.)
-                {% endcomment %}
-                {% if INTELLIGENCE_ENABLED and request.org %}
-                <a href="{% url 'intelligence:playground' org_id=request.org.id %}"
-                   class="mb-1 sidebar-nav-item {% if request.resolver_match.app_name == 'intelligence' %}active{% endif %}">
-                    <svg class="flex-shrink-0" width="18" height="18" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><polygon points="16.24 7.76 13.41 13.41 7.76 16.24 10.59 10.59 16.24 7.76"/></svg>
-                    <span class="sidebar-nav-label">Intelligence</span>
-                </a>
-                {% endif %}
-
-                {% if request.workspace %}
-                {% if sidebar_channels or sidebar_unhealthy_channels %}
-                <!-- Channels -->
-                <div class="group flex items-center justify-between mt-3.5 sidebar-section-label-wrap">
-                    <div class="sidebar-section-label" style="padding-top:0">Channels</div>
-                    <a href="{% url 'social_accounts:connect' workspace_id=request.workspace.id %}"
-                       class="opacity-0 group-hover:opacity-100 w-5 h-5 flex items-center justify-center rounded text-stone-400 hover:text-stone-600 transition-all mr-2 sidebar-nav-label"
-                       title="Connect a channel">
-                        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2.5" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </a>
-                </div>
-                {% for channel in sidebar_channels %}
-                <a href="{% url 'social_accounts:list' workspace_id=request.workspace.id %}" class="sidebar-nav-item" title="{% if channel.platform == 'youtube' %}YouTube · {% endif %}{{ channel.account_name|default:channel.account_handle }} · {{ channel.queued_post_count|default:0 }} upcoming post{{ channel.queued_post_count|default:0|pluralize }}">
-                    <div class="relative flex-shrink-0">
-                        {% if channel.avatar_url %}
-                        <img src="{{ channel.avatar_url }}" alt="" class="w-7 h-7 rounded-full object-cover">
-                        {% else %}
-                        <div class="w-7 h-7 rounded-full bg-stone-200 flex items-center justify-center text-[11px] font-semibold text-stone-500">{{ channel.account_name|default:channel.account_handle|make_list|first|upper }}</div>
-                        {% endif %}
-                        {% if channel.platform != "youtube" %}<div class="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-white rounded-full flex items-center justify-center">
-                            {% include "partials/_platform_icon.html" with platform=channel.platform size="sm" %}
-                        </div>{% endif %}
-                    </div>
-                    {% if channel.platform == "youtube" %}
-                    <span class="sidebar-nav-label min-w-0 flex-1" style="line-height:1.35;">
-                        <span class="block text-[11px] font-semibold text-stone-500">YouTube</span>
-                        <span class="block truncate">{{ channel.account_name|default:channel.account_handle }}</span>
-                    </span>
-                    {% else %}<span class="sidebar-nav-label truncate">{{ channel.account_name|default:channel.account_handle }}</span>{% endif %}
-                    <span class="sidebar-badge">{{ channel.queued_post_count|default:0 }}</span>
-                </a>
-                {% endfor %}
-                {% endif %}
-
-                {% for channel in sidebar_unhealthy_channels %}
-                <div class="sidebar-nav-item flex items-center gap-2">
-                    <div class="relative flex-shrink-0 opacity-60">
-                        {% if channel.avatar_url %}
-                        <img src="{{ channel.avatar_url }}" alt="" class="w-7 h-7 rounded-full object-cover grayscale" x-data @error="$el.style.display='none';$el.nextElementSibling.style.display='flex'">
-                        <div class="w-7 h-7 rounded-full bg-stone-200 items-center justify-center text-[11px] font-semibold text-stone-500" style="display:none">{{ channel.account_name|default:channel.account_handle|make_list|first|upper }}</div>
-                        {% else %}
-                        <div class="w-7 h-7 rounded-full bg-stone-200 flex items-center justify-center text-[11px] font-semibold text-stone-500">{{ channel.account_name|default:channel.account_handle|make_list|first|upper }}</div>
-                        {% endif %}
-                        {% if channel.platform != "youtube" %}<div class="absolute -bottom-0.5 -right-0.5 w-4 h-4 bg-white rounded-full flex items-center justify-center">
-                            {% include "partials/_platform_icon.html" with platform=channel.platform size="sm" %}
-                        </div>{% endif %}
-                    </div>
-                    {% if channel.platform == "youtube" %}
-                    <span class="sidebar-nav-label min-w-0 flex-1 text-stone-400" style="line-height:1.35;">
-                        <span class="block text-[11px] font-semibold">YouTube</span>
-                        <span class="block truncate">{{ channel.account_name|default:channel.account_handle }}</span>
-                    </span>
-                    {% else %}<span class="sidebar-nav-label truncate flex-1 text-stone-400 opacity-60">{{ channel.account_name|default:channel.account_handle }}</span>{% endif %}
-                    <form method="post" action="{% url 'social_accounts:reconnect' workspace_id=request.workspace.id account_id=channel.id %}" class="sidebar-nav-label">
-                        {% csrf_token %}
-                        <button type="submit" class="inline-flex items-center px-2 py-0.5 text-[11px] font-semibold text-orange-700 bg-orange-50 rounded-full hover:bg-orange-100 transition-colors cursor-pointer" title="Reconnect {{ channel.account_name|default:channel.account_handle }}">
-                            Reconnect
-                        </button>
-                    </form>
-                </div>
-                {% endfor %}
-
-                <!-- Connect channels (hidden when collapsed) -->
-                {% if sidebar_connectable_platforms %}
-                <div class="sidebar-connect-channels" x-show="!sidebarCollapsed">
-                <div class="sidebar-section-label">Connect channels</div>
-                {% for platform_key, platform_label in sidebar_connectable_platforms|slice:":3" %}
-                <a href="{% url 'social_accounts:connect' workspace_id=request.workspace.id %}" class="sidebar-nav-item">
-                    <div class="relative flex-shrink-0">
-                        <div class="w-4 h-4 flex items-center justify-center rounded-lg bg-stone-100">
-                            {% if platform_key == 'youtube' %}
-                            {# Same generic video glyph as the connect page: no YouTube logo at this size (policy III.F.2.a). #}
-                            <svg class="w-3.5 h-3.5 text-stone-700" fill="none" stroke="currentColor" viewBox="0 0 24 24" aria-hidden="true"><path stroke-linecap="round" stroke-linejoin="round" stroke-width="1.75" d="M15.75 10.5l4.72-4.72a.75.75 0 011.28.53v11.38a.75.75 0 01-1.28.53l-4.72-4.72M4.5 18.75h9a2.25 2.25 0 002.25-2.25v-9a2.25 2.25 0 00-2.25-2.25h-9A2.25 2.25 0 002.25 7.5v9a2.25 2.25 0 002.25 2.25z"/></svg>
-                            {% else %}
-                            {% include "partials/_platform_icon.html" with platform=platform_key size="sm" %}
-                            {% endif %}
-                        </div>
-                        <div class="absolute -bottom-1 -right-1 w-2.5 h-2.5 rounded-full bg-orange-500 flex items-center justify-center ring-1 ring-white">
-                            <svg viewBox="0 0 24 24" fill="none" width="6" height="6" stroke="white" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12H19M12 5V19"/></svg>
-                        </div>
-                    </div>
-                    <span class="sidebar-nav-label">{{ platform_label }}</span>
-                </a>
-                {% endfor %}
-                <a href="{% url 'social_accounts:connect' workspace_id=request.workspace.id %}" class="sidebar-nav-item">
-                    <div class="w-4 h-4 flex items-center justify-center flex-shrink-0 rounded-lg bg-stone-100">
-                        <svg width="14" height="14" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><line x1="12" y1="5" x2="12" y2="19"/><line x1="5" y1="12" x2="19" y2="12"/></svg>
-                    </div>
-                    <span class="sidebar-nav-label">More channels</span>
-                </a>
-                </div>
-                {% endif %}
-                {% endif %}
+                {% include "partials/sidebar/_nav.html" %}
                 {% endblock %}
             </nav>
+
+            {% include "partials/sidebar/_bottom.html" %}
 
             {% if show_review_banner %}
             {% include "partials/_review_banner.html" %}
@@ -804,6 +692,7 @@
                             <p class="text-sm font-semibold text-stone-800 truncate">{{ request.org.name|default:"My Organization" }}</p>
                             <p class="text-[11px] text-stone-400 truncate">{% if user.name %}{{ user.name }}{% else %}{{ user.email }}{% endif %}</p>
                         </div>
+                        <svg class="w-3.5 h-3.5 text-stone-400 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M8 9l4-4 4 4M8 15l4 4 4-4"/></svg>
                     </button>
                     <button @click="sidebarCollapsed = true"
                             class="hidden lg:flex w-7 h-7 items-center justify-center rounded-md text-stone-400 hover:text-stone-600 hover:bg-stone-100 transition-colors cursor-pointer flex-shrink-0"
@@ -836,7 +725,8 @@
                      x-transition:leave="transition ease-in duration-75"
                      x-transition:leave-start="opacity-100 scale-100"
                      x-transition:leave-end="opacity-0 scale-95"
-                     class="absolute bottom-full left-3 right-3 mb-2 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 z-50 overflow-hidden">
+                     :class="sidebarCollapsed ? 'left-2 w-60' : 'left-3 right-3'"
+                     class="absolute bottom-full mb-2 bg-white rounded-xl shadow-lg ring-1 ring-stone-200 z-50 overflow-hidden">
 
                     <!-- User info -->
                     <div class="px-4 pt-4 pb-3">
