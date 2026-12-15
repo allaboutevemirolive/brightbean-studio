@@ -1067,7 +1067,8 @@
                     dateFormat: 'Y-m-d',
                     altInput: true,
                     altFormat: 'M j, Y',
-                    minDate: 'today',
+                    // Scheduling looks forward; reports need the past too.
+                    minDate: el.hasAttribute('data-allow-past') ? null : 'today',
                     disableMobile: true,
                 });
                 fp.altInput.placeholder = el.getAttribute('data-placeholder') || 'Select date…';

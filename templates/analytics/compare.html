@@ -16,10 +16,10 @@
     <form method="get" class="bg-white border border-stone-200 rounded-xl p-4 mb-5 space-y-3">
         <div class="flex flex-wrap items-end gap-4">
             <label class="text-xs font-semibold text-stone-500">From
-                <input type="date" name="since" value="{{ query.since|date:'Y-m-d' }}" class="form-datetime block mt-1">
+                <input type="date" name="since" value="{{ query.since|date:'Y-m-d' }}" class="form-datetime block mt-1" data-allow-past>
             </label>
             <label class="text-xs font-semibold text-stone-500">To
-                <input type="date" name="until" value="{{ query.until|date:'Y-m-d' }}" class="form-datetime block mt-1">
+                <input type="date" name="until" value="{{ query.until|date:'Y-m-d' }}" class="form-datetime block mt-1" data-allow-past>
             </label>
             <label class="text-xs font-semibold text-stone-500">Group by
                 <select name="by" class="form-input block mt-1 text-sm">
