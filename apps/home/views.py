@@ -108,7 +108,9 @@ def _attention_items(workspace, perms, now):
                 {
                     "tone": "red",
                     "icon": "plug",
-                    "title": f"{account.display_label}'s access is about to expire" if expiring else f"{account.display_label} needs reconnecting",
+                    "title": f"{account.display_label}'s access is about to expire"
+                    if expiring
+                    else f"{account.display_label} needs reconnecting",
                     "detail": (account.last_error_reason or account.last_error or account.get_platform_display())[:90],
                     "action": "Fix",
                     "url": f"{channels_url}#account-{account.id}",
@@ -128,7 +130,9 @@ def _attention_items(workspace, perms, now):
             )
 
     unread = InboxMessage.objects.for_workspace(workspace.id).filter(status=InboxMessage.Status.UNREAD)
-    counts = unread.aggregate(total=Count("id"), negative=Count("id", filter=Q(sentiment=InboxMessage.Sentiment.NEGATIVE)))
+    counts = unread.aggregate(
+        total=Count("id"), negative=Count("id", filter=Q(sentiment=InboxMessage.Sentiment.NEGATIVE))
+    )
     if counts["total"]:
         total, negative = counts["total"], counts["negative"]
         items.append(
@@ -247,10 +251,26 @@ def home(request, workspace_id):
                 "attention": _attention_items(workspace, perms, now),
                 "up_next": _up_next(workspace, tz, now, perms.get("create_posts", False)),
                 "week": [
-                    {"label": "Published", "value": week["published"], "url": _publish_url(workspace.id, mode="list", tab="sent")},
-                    {"label": "Scheduled", "value": week["scheduled"], "url": _publish_url(workspace.id, mode="list", tab="queue")},
-                    {"label": "In review", "value": week["in_review"], "url": _publish_url(workspace.id, mode="list", tab="approvals")},
-                    {"label": "Drafts", "value": week["drafts"], "url": _publish_url(workspace.id, mode="list", tab="drafts")},
+                    {
+                        "label": "Published",
+                        "value": week["published"],
+                        "url": _publish_url(workspace.id, mode="list", tab="sent"),
+                    },
+                    {
+                        "label": "Scheduled",
+                        "value": week["scheduled"],
+                        "url": _publish_url(workspace.id, mode="list", tab="queue"),
+                    },
+                    {
+                        "label": "In review",
+                        "value": week["in_review"],
+                        "url": _publish_url(workspace.id, mode="list", tab="approvals"),
+                    },
+                    {
+                        "label": "Drafts",
+                        "value": week["drafts"],
+                        "url": _publish_url(workspace.id, mode="list", tab="drafts"),
+                    },
                 ],
             }
         )

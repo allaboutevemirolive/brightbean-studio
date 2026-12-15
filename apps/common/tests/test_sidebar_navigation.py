@@ -80,7 +80,6 @@ class ChannelRowTests(SidebarTestCase):
         self.assertIn(account, resp.context["channels_with_posts"])
 
 
-
 class ChannelsNavTests(SidebarTestCase):
     def accounts_url(self):
         return reverse("social_accounts:list", kwargs={"workspace_id": self.ws.id})

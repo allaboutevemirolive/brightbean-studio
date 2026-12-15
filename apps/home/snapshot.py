@@ -44,9 +44,7 @@ def _row(workspace_id, account):
         "engagement_delta": None,
         "top": None,
     }
-    has_posts = PlatformPost.objects.filter(
-        social_account=account, status=PlatformPost.Status.PUBLISHED
-    ).exists()
+    has_posts = PlatformPost.objects.filter(social_account=account, status=PlatformPost.Status.PUBLISHED).exists()
     has_snapshots = AccountInsightsSnapshot.objects.filter(social_account=account).exists()
     if account.platform != "youtube" and not has_posts and not has_snapshots:
         row["waiting"] = True

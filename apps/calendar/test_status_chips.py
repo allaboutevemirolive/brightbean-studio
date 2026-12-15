@@ -61,9 +61,7 @@ class StatusChipTests(TestCase):
     def test_several_statuses_filter_the_grid(self):
         self.post("failed", "Broke")
         self.post("scheduled", "Fine")
-        resp = self.client.get(
-            self.url, {"mode": "calendar", "view": "month", "status": ["scheduled", "draft"]}
-        )
+        resp = self.client.get(self.url, {"mode": "calendar", "view": "month", "status": ["scheduled", "draft"]})
         grid = resp.content.decode()
         self.assertIn("Fine", grid)
         self.assertNotIn("Broke", grid)

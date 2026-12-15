@@ -154,7 +154,9 @@ class PermissionTests(HomeTestCase):
 class UpNextTests(HomeTestCase):
     def test_a_week_of_days_with_gaps_called_out(self):
         sky = self.account()
-        self.post(sky, PlatformPost.Status.SCHEDULED, timezone.now() + timedelta(days=1, hours=1), caption="Tomorrow post")
+        self.post(
+            sky, PlatformPost.Status.SCHEDULED, timezone.now() + timedelta(days=1, hours=1), caption="Tomorrow post"
+        )
         resp = self.client.get(self.url)
         days = resp.context["up_next"]["days"]
         self.assertEqual(len(days), 7)
@@ -192,7 +194,10 @@ class ThisWeekTests(HomeTestCase):
         other = self.account("Other", platform="mastodon")
         scheduled = self.post(sky, PlatformPost.Status.SCHEDULED, timezone.now() + timedelta(days=1))
         PlatformPost.objects.create(
-            post=scheduled.post, social_account=other, status=PlatformPost.Status.SCHEDULED, scheduled_at=scheduled.scheduled_at
+            post=scheduled.post,
+            social_account=other,
+            status=PlatformPost.Status.SCHEDULED,
+            scheduled_at=scheduled.scheduled_at,
         )
         self.post(sky, PlatformPost.Status.DRAFT)
         self.post(sky, PlatformPost.Status.PUBLISHED, timezone.now())
@@ -251,7 +256,9 @@ class SnapshotTests(HomeTestCase):
         self.assertGreater(row["new_followers"], 0)
         self.assertIsNotNone(row["engagement"])
         self.assertContains(resp, "Last 7 days")
-        self.assertContains(resp, reverse("analytics:account", kwargs={"workspace_id": self.ws.id, "account_id": account.id}))
+        self.assertContains(
+            resp, reverse("analytics:account", kwargs={"workspace_id": self.ws.id, "account_id": account.id})
+        )
 
     def test_missing_data_is_a_dash_not_a_zero(self):
         account = self.ig()

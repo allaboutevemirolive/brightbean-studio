@@ -239,7 +239,9 @@ def account_list(request, workspace_id):
         for a in accounts
     ]
     present = {a.platform: a.get_platform_display() for a in accounts}
-    platform_options = [{"value": value, "label": label} for value, label in sorted(present.items(), key=lambda i: i[1])]
+    platform_options = [
+        {"value": value, "label": label} for value, label in sorted(present.items(), key=lambda i: i[1])
+    ]
 
     from apps.common.context_processors import _connect_suggestion_rank
 
